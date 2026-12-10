@@ -259,6 +259,17 @@ describe.skipIf(!DIR)("PrismaStore on real PostgreSQL vs MemoryStore", () => {
     expect(x.total).toBe(3);
   });
 
+  it("an AI draft can be claimed exactly once (resolutions.updateIf compare-and-set)", async () => {
+    const ticketId = (await mem.tickets.list({ tenantId: "org" }, { take: 1 }))[0].id;
+    for (const store of [pg, mem]) {
+      await store.resolutions.create({ id: "res_claim", ticketId, answer: "a", confidence: 0.6, decision: "suggest", reasoning: "r", model: "m", embeddingModel: "e", latencyMs: 1, createdAt: STAMP });
+      const expected = { decision: "suggest" as const, reasoning: "r" };
+      expect(await store.resolutions.updateIf("res_claim", expected, { reasoning: "r approved" })).toBeTruthy();
+      expect(await store.resolutions.updateIf("res_claim", expected, { decision: "escalate" })).toBeFalsy();
+      await store.resolutions.remove("res_claim");
+    }
+  });
+
   it("activeWorkloads (grouped in SQL) matches the MemoryStore, incl. unaccepted workflow tickets and JSON null", async () => {
     const [a, b] = [await pg.activeWorkloads("org"), await mem.activeWorkloads("org")];
     expect(a).toEqual(b);

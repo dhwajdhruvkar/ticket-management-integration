@@ -169,9 +169,10 @@ const BASE_SPEC = {
     },
     "/tickets/{id}/actions": {
       post: {
-        summary: "Lifecycle actions (assign, resolve, close, reopen, escalate, accept_suggestion, feedback...)",
+        summary: "Lifecycle actions (assign, resolve, close, reopen, escalate, run_ai, accept_suggestion, reject_suggestion, feedback)",
+        description: "accept_suggestion requires resolutionId and reply (the exact reviewed text, which is what gets sent); reject_suggestion requires resolutionId. run_ai returns the ticket plus aiOutcome {status: auto_resolved | drafted | escalated | skipped, message}; it skips tickets awaiting approval, on hold or settled.",
         parameters: [ID],
-        responses: { "200": { description: "Action applied" } },
+        responses: { "200": { description: "Action applied" }, "400": { description: "Missing or invalid fields" }, "403": { description: "Forbidden" }, "409": { description: "No suggestion awaiting review, stale draft, or the draft may not be sent" }, "422": { description: "The reply failed the safety checks and was not sent" } },
       },
     },
     "/tickets/{id}/summary": {

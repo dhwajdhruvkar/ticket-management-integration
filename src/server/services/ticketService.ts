@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { normalizeEmail } from "@/shared/email";
+import { suggestionState, type SuggestionState } from "./aiSuggestionState";
 import type { RequesterListSpec } from "@/shared/requesterBuckets";
 import { CREATABLE_TICKET_TYPES, isCreatableTicketType, sanitizeTypeDetails, typeDetailsProblem, type TicketTypeDetails } from "@/shared/ticketTypes";
 import { sanitizeIssueContext, type IssueContext } from "@/shared/issueContext";
@@ -47,7 +48,8 @@ import type {
 export interface TicketView extends TicketRow {
   messages: TicketMessageRow[];
   events: TicketEventRow[];
-  resolution: (ResolutionRow & { citations: CitationRow[] }) | null;
+  /** AI triage result and any unsent draft. Staff only: always null in a requester's view. */
+  resolution: (ResolutionRow & { citations: CitationRow[]; review: SuggestionState }) | null;
   assignee: UserRow | null;
   assignmentGroup: AssignmentGroupRow | null;
   linkedCIs: CIRow[];
@@ -219,9 +221,10 @@ export async function getTicketView(
   }
 
   let resolution: TicketView["resolution"] = null;
-  if (resolutions[0]) {
+  // Unsent drafts, reasoning and article excerpts are never part of a requester's view.
+  if (resolutions[0] && options.includeInternal) {
     const citations = await store.citations.list({ resolutionId: resolutions[0].id });
-    resolution = { ...resolutions[0], citations };
+    resolution = { ...resolutions[0], citations, review: await suggestionState(store, ticket, resolutions[0]) };
   }
 
   const visibleMessages = options.includeInternal

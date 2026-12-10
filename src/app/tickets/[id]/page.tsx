@@ -34,6 +34,7 @@ import {
 import { HINTS } from "@/lib/hints";
 import { WORKFLOW_LABELS } from "@/shared/workflow";
 import TicketComposer from "@/components/TicketComposer";
+import AiDraftReview from "@/components/AiDraftReview";
 import TicketProperties from "@/components/TicketProperties";
 import ConversationThread from "@/components/ConversationThread";
 import RequesterReplyBox from "@/components/RequesterReplyBox";
@@ -196,6 +197,10 @@ function AgentView({
     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", minHeight: 0 }}>
       <div style={{ flex: 1, overflow: "auto", padding: "1.25rem", background: "var(--bg)" }}>
         <ConversationThread ticket={ticket} viewerRole="agent" typing={typing} />
+        {ticket.resolution?.review.state === "pending" ? (
+          // Keyed by the draft: a new draft starts a fresh editor, a background refresh keeps the agent's edits.
+          <AiDraftReview key={ticket.resolution.id} ticketId={ticket.id} resolution={ticket.resolution} onChanged={onChanged} />
+        ) : null}
       </div>
       <TicketComposer ticket={ticket} onChanged={onChanged} />
     </div>

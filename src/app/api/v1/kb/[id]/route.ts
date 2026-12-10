@@ -32,6 +32,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (isResponse(ctx)) return ctx;
   const patch = await readJson<Partial<NewArticleInput>>(req);
   if (!patch) return fail("Invalid body.");
+  // Omitted keeps the current visibility; anything but a real boolean is refused.
+  if (patch.isPublic !== undefined && typeof patch.isPublic !== "boolean") return fail("isPublic must be true or false.");
   const updated = await updateArticle(id, patch, ctx.tenantId);
   return updated ? ok(updated) : fail("Article not found.", 404);
 }

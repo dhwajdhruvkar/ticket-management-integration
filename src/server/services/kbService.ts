@@ -107,7 +107,7 @@ export async function updateArticle(
     tenantId: existing.tenantId,
     actor: "system",
     action: "kb.article.updated",
-    payload: { articleId: id, version: (updated?.version ?? existing.version) },
+    payload: { articleId: id, version: (updated?.version ?? existing.version), ...(updated && updated.isPublic !== existing.isPublic ? { visibility: updated.isPublic ? "public" : "internal" } : {}) },
   });
   return updated;
 }

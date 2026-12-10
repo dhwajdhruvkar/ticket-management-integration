@@ -3,6 +3,7 @@
 import { useConfirm } from "@/components/primitives";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { buildArticlePayload } from "@/lib/articlePayload";
 import { apiGetAll, apiSend } from "@/lib/api";
 import type { ArticleRow, TicketCategory } from "@/server/domain/models";
 import { usePersona } from "./Persona";
@@ -697,6 +698,8 @@ function ArticleForm({
   const [content, setContent] = useState(article?.content ?? "");
   const [category, setCategory] = useState<string>(article?.category ?? "IT");
   const [tags, setTags] = useState((article?.tags ?? []).join(", "));
+  // An existing article keeps its own setting; a new one starts public, as before.
+  const [isPublic, setIsPublic] = useState(article?.isPublic ?? true);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
 
@@ -704,13 +707,7 @@ function ArticleForm({
     if (!title || !content) return;
     setSubmitting(true);
     try {
-      const payload = {
-        title,
-        content,
-        category: category as TicketCategory,
-        tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
-        isPublic: true,
-      };
+      const payload = buildArticlePayload({ title, content, category, tags, isPublic }, article);
       if (isEdit && article) {
         await apiSend(`/kb/${article.id}`, "PATCH", payload);
       } else {
@@ -766,6 +763,13 @@ function ArticleForm({
       </div>
 
       <div style={{ flex: 1, overflow: "auto", padding: "1.25rem 1.35rem", display: "grid", gap: 14, alignContent: "start" }}>
+        <div>
+          <label className="label" htmlFor="kb-visibility" style={{ marginBottom: 6, display: "block" }}>Visibility</label>
+          <select id="kb-visibility" className="select" value={isPublic ? "public" : "internal"} onChange={(e) => setIsPublic(e.target.value === "public")}>
+            <option value="public">Public: requesters can read it and AI replies may use it</option>
+            <option value="internal">Internal: staff only, never used in replies to requesters</option>
+          </select>
+        </div>
         <div>
           <label className="label" htmlFor="kb-title" style={{ marginBottom: 6, display: "block" }}>Title</label>
           <input id="kb-title" className="input" placeholder="e.g. Reset your VPN password" value={title} onChange={(e) => setTitle(e.target.value)} />

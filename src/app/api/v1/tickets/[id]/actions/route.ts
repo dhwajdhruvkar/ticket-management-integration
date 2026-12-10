@@ -10,7 +10,7 @@ import {
   reopenTicket,
   submitFeedback,
 } from "@/server/services/agentActions";
-import { acceptSuggestion, resolveTicket } from "@/server/ai/resolver";
+import { acceptSuggestion, rejectSuggestion, runAiResolution, SuggestionError } from "@/server/ai/resolver";
 import type { TicketStatus } from "@/server/domain/models";
 import { WorkflowError } from "@/server/services/workflowService";
 
@@ -27,7 +27,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const ActionBody = z.object({
-  action: z.enum(["assign", "resolve", "close", "reopen", "escalate", "feedback", "run_ai", "accept_suggestion"]),
+  action: z.enum(["assign", "resolve", "close", "reopen", "escalate", "feedback", "run_ai", "accept_suggestion", "reject_suggestion"]),
+  resolutionId: z.string().max(100).optional(),
   assigneeId: z.string().max(100).nullable().optional(), assignmentGroupId: z.string().max(100).nullable().optional(),
   reply: z.string().max(20000).optional(), resolutionNotes: z.string().max(20000).optional(), reason: z.string().max(2000).optional(),
   satisfaction: z.enum(["satisfied", "unsatisfied"]).optional(), comment: z.string().max(5000).optional(),
@@ -90,14 +91,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     case "run_ai":
       if (!can(role, "ticket.write")) return fail("Forbidden.", 403);
-      return respond(await resolveTicket(id));
-    case "accept_suggestion":
+    {
+      const run = await runAiResolution(id);
+      return respond(run ? { ...run.ticket, aiOutcome: run.outcome } : null);
+    }
+    case "accept_suggestion": {
       if (!can(role, "ticket.resolve")) return fail("Forbidden.", 403);
-      return respond(await acceptSuggestion(id, actor.name, actor.id));
+      // The agent must send back the draft's id and the exact text they reviewed.
+      if (typeof body.resolutionId !== "string" || typeof body.reply !== "string" || !body.reply.trim() || body.reply.length > 20_000) {
+        return fail("resolutionId and the reviewed reply text are required.");
+      }
+      return respond(await acceptSuggestion(id, { id: actor.id, name: actor.name }, body.resolutionId, body.reply));
+    }
+    case "reject_suggestion":
+      if (!can(role, "ticket.write")) return fail("Forbidden.", 403);
+      if (typeof body.resolutionId !== "string") return fail("resolutionId is required.");
+      return respond(await rejectSuggestion(id, { id: actor.id, name: actor.name }, body.resolutionId));
     default:
       return fail("Unknown action.");
   } } catch (error) {
-    if (error instanceof WorkflowError) return fail(error.message, error.status);
+    if (error instanceof WorkflowError || error instanceof SuggestionError) return fail(error.message, error.status);
     throw error;
   }
 }

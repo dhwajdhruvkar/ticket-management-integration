@@ -64,6 +64,8 @@ export async function POST(req: Request) {
   if (isResponse(ctx)) return ctx;
   const body = await readJson<NewArticleInput>(req);
   if (!body?.title || !body?.content) return fail("title and content are required.");
+  // A non-boolean (for example the string "false") must not be read as "public".
+  if (body.isPublic !== undefined && typeof body.isPublic !== "boolean") return fail("isPublic must be true or false.");
   const article = await createArticle(ctx.tenantId, body);
   return ok(article, { status: 201 });
 }

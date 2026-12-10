@@ -76,7 +76,6 @@ export default function TicketComposer({
     ticket.status
   );
   const canRerun = ["open", "in_progress", "escalated", "reopened"].includes(ticket.status);
-  const isSuggest = ticket.status === "pending_agent";
   // Any live ticket can hit a wall, not just one the AI drafted; already-
   // escalated tickets are excluded so the reason is not overwritten.
   const canEscalate = active && ticket.status !== "escalated";
@@ -285,10 +284,12 @@ export default function TicketComposer({
                   run(
                     "rerun",
                     async () => {
-                      const u = await action({ action: "run_ai" });
-                      if (u.status === "auto_resolved") toast.success({ title: "Auto-resolved" });
-                      else if (u.status === "pending_agent") toast.info({ title: "Draft ready" });
-                      else toast.warning({ title: "Escalated" });
+                      const u = (await action({ action: "run_ai" })) as TicketRow & { aiOutcome?: { status: string; message: string } };
+                      const outcome = u.aiOutcome;
+                      if (outcome?.status === "auto_resolved") toast.success({ title: "Auto-resolved", description: outcome.message });
+                      else if (outcome?.status === "drafted") toast.info({ title: "Draft ready", description: outcome.message });
+                      else if (outcome?.status === "escalated") toast.warning({ title: "Escalated", description: outcome.message });
+                      else toast.info({ title: "No change", description: outcome?.message });
                     },
                     () => {},
                     "Could not run auto-resolution"
@@ -298,25 +299,6 @@ export default function TicketComposer({
               >
                 <LabelWithHint info={HINTS.runAi} size={12} nested>
                   {busy === "rerun" ? "Running…" : "Run AI"}
-                </LabelWithHint>
-              </button>
-            ) : null}
-            {isSuggest ? (
-              <button
-                className="btn btn-ghost"
-                disabled={!!busy}
-                onClick={() =>
-                  run(
-                    "accept",
-                    () => action({ action: "accept_suggestion" }),
-                    () => toast.success({ title: "Draft sent", description: "Ticket resolved." }),
-                    "Could not send draft"
-                  )
-                }
-                aria-label={`Approve draft. ${HINTS.approveDraft}`}
-              >
-                <LabelWithHint info={HINTS.approveDraft} size={12} nested>
-                  Approve draft
                 </LabelWithHint>
               </button>
             ) : null}
