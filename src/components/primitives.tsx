@@ -17,12 +17,14 @@ import { browserOverlayDom, elementDialog, openOverlay } from "@/lib/overlayBeha
 export function useOverlayBehavior(open: boolean, onClose: () => void, dialogRef: React.RefObject<HTMLElement | null>) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose; // always the latest handler without re-opening the overlay
-  // Remember what had focus BEFORE the dialog opened: a child with autoFocus takes focus during the same commit, before effects run.
-  const openerRef = useRef<HTMLElement | null | undefined>(undefined);
-  if (typeof document !== "undefined" && (!open || openerRef.current === undefined)) {
+  // Remember what had focus as the dialog opens: read during the opening render, before a child can take focus.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
+  if (typeof document !== "undefined" && !wasOpen.current) {
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
   useEffect(() => {
+    wasOpen.current = open;
     if (!open) return;
     return openOverlay(
       browserOverlayDom(),

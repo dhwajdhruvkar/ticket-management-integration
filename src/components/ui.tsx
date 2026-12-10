@@ -1,3 +1,4 @@
+import { avatarHash } from "@/lib/avatarHash";
 import type { CSSProperties, ReactNode } from "react";
 import type {
   ImpactLevel,
@@ -386,9 +387,7 @@ export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("");
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  const tone = AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+  const tone = AVATAR_TONES[Math.abs(avatarHash(name)) % AVATAR_TONES.length];
   return (
     <span
       aria-hidden

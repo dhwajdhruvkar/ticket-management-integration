@@ -77,11 +77,11 @@ const OPEN_INCIDENT = ["new", "open", "in_progress", "pending", "pending_agent",
 export async function listProblems(
   tenantId: string,
   filter: { status?: ProblemStatus; knownError?: boolean } = {},
-  options: ListOptions<ProblemRow> = { orderBy: { field: "updatedAt", dir: "desc" } }
+  options?: ListOptions<ProblemRow>
 ): Promise<PageResult<ProblemRow>> {
   const store = await getStore();
   const where: Partial<ProblemRow> = { tenantId, ...filter };
-  return pageCollection(store.problems, where, options);
+  return pageCollection(store.problems, where, options ?? { orderBy: { field: "updatedAt", dir: "desc" } });
 }
 
 export async function getProblemView(id: string, tenantId?: string): Promise<ProblemView | null> {

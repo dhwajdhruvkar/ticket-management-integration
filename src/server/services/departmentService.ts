@@ -21,10 +21,10 @@ export class DepartmentServiceError extends Error {
 
 export async function listDepartments(
   tenantId: string,
-  options: ListOptions<DepartmentRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<DepartmentRow>
 ): Promise<PageResult<DepartmentRow>> {
   const store = await getStore();
-  return pageCollection(store.departments, { tenantId }, options);
+  return pageCollection(store.departments, { tenantId }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export async function createDepartment(

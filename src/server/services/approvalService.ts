@@ -24,10 +24,10 @@ async function tenantApprover(tenantId: string): Promise<UserRow | null> {
 
 export async function listTicketApprovals(
   ticketId: string,
-  options: ListOptions<ApprovalRow> = { orderBy: { field: "createdAt", dir: "asc" } }
+  options?: ListOptions<ApprovalRow>
 ): Promise<PageResult<ApprovalRow>> {
   const store = await getStore();
-  return pageCollection(store.approvals, { ticketId }, options);
+  return pageCollection(store.approvals, { ticketId }, options ?? { orderBy: { field: "createdAt", dir: "asc" } });
 }
 
 /** Hold the ticket pending approval and notify the approver + requester. */

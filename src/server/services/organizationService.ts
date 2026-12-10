@@ -40,7 +40,7 @@ function slugify(name: string): string {
       .toLowerCase()
       .trim()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
+      .replace(/^-|-$/g, "") // runs were just collapsed, so one at each end
       .slice(0, 40) || "org"
   );
 }
@@ -51,10 +51,10 @@ function slugify(name: string): string {
  */
 export async function listOrganizations(
   onlyId?: string,
-  options: ListOptions<TenantRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<TenantRow>
 ): Promise<PageResult<TenantRow>> {
   const store = await getStore();
-  return pageCollection(store.tenants, onlyId ? { id: onlyId } : undefined, options);
+  return pageCollection(store.tenants, onlyId ? { id: onlyId } : undefined, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export interface OrganizationInput {

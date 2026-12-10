@@ -21,10 +21,10 @@ export interface NewMacroInput {
 
 export async function listMacros(
   tenantId: string,
-  options: ListOptions<MacroRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<MacroRow>
 ): Promise<PageResult<MacroRow>> {
   const store = await getStore();
-  return pageCollection(store.macros, { tenantId }, options);
+  return pageCollection(store.macros, { tenantId }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export async function createMacro(tenantId: string, input: NewMacroInput): Promise<MacroRow> {

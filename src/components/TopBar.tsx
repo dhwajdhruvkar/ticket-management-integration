@@ -2,7 +2,7 @@
 
 import { subscribeLiveEvents } from "@/lib/liveEvents";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu, Search, Plus, Bell, CheckCheck, Mail, MessageSquare, Webhook, ChevronRight } from "lucide-react";
 import { usePersona, PersonaSwitcher } from "./Persona";
@@ -29,6 +29,11 @@ export default function TopBar() {
   const isAgent = persona.role === "agent";
   const [q, setQ] = useState("");
   const [mobileSearch, setMobileSearch] = useState(false);
+  const mobileSearchRef = useRef<HTMLInputElement>(null);
+  // The row opens only from the Search button, so moving focus into it is what the user asked for.
+  useEffect(() => {
+    if (mobileSearch) mobileSearchRef.current?.focus();
+  }, [mobileSearch]);
 
   const title = sectionTitle(pathname, isAgent);
   const parent = sectionParent(pathname, isAgent);
@@ -172,8 +177,8 @@ export default function TopBar() {
           style={{ padding: "0 16px 10px", display: "flex", gap: 8 }}
         >
           <input
+            ref={mobileSearchRef}
             className="input"
-            autoFocus
             placeholder="Search tickets, requesters, IDs…"
             value={q}
             onChange={(e) => setQ(e.target.value)}

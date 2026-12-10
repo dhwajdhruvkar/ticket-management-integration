@@ -30,10 +30,10 @@ const UNSOLVED = ["new", "open", "in_progress", "pending", "pending_agent", "esc
 
 export async function listGroups(
   tenantId: string,
-  options: ListOptions<AssignmentGroupRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<AssignmentGroupRow>
 ): Promise<PageResult<AssignmentGroupRow>> {
   const store = await getStore();
-  return pageCollection(store.groups, { tenantId }, options);
+  return pageCollection(store.groups, { tenantId }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export async function createGroup(
@@ -155,12 +155,12 @@ export function pickReassignee(
     (m) => m.active && m.available !== false && m.id !== currentAssigneeId
   );
   if (candidates.length === 0) return null;
-  return candidates.reduce((best, m) => {
+  return candidates.slice(1).reduce((best, m) => {
     const load = openCounts.get(m.id) ?? 0;
     const bestLoad = openCounts.get(best.id) ?? 0;
     if (load !== bestLoad) return load < bestLoad ? m : best;
     return m.name.localeCompare(best.name) < 0 ? m : best;
-  });
+  }, candidates[0]);
 }
 
 /**

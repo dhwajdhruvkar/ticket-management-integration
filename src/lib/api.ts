@@ -89,7 +89,8 @@ export async function apiGetPage<T>(path: string): Promise<{ data: T[]; meta: Pa
  * consumers when server-side pagination is enabled.
  */
 export async function apiGetAll<T>(path: string): Promise<T[]> {
-  const url = new URL(path, "http://api.local");
+  // Only used to parse the path and query: the request below is same-origin, so this host is never contacted.
+  const url = new URL(path, "https://api.invalid");
   url.searchParams.delete("limit");
   url.searchParams.set("pageSize", "100");
 

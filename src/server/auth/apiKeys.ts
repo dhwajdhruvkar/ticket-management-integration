@@ -131,10 +131,10 @@ export async function createApiKey(
 
 export async function listApiKeys(
   tenantId: string,
-  options: ListOptions<ApiKeyRow> = { orderBy: { field: "createdAt", dir: "desc" } }
+  options?: ListOptions<ApiKeyRow>
 ): Promise<PageResult<ApiKeyRow>> {
   const store = await getStore();
-  return pageCollection(store.apiKeys, { tenantId }, options);
+  return pageCollection(store.apiKeys, { tenantId }, options ?? { orderBy: { field: "createdAt", dir: "desc" } });
 }
 
 export async function deleteApiKey(tenantId: string, id: string, actor = "system"): Promise<boolean> {

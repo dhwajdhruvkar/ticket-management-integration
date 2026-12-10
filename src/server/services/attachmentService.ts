@@ -421,11 +421,11 @@ export async function saveAttachment(
 export async function listAttachments(
   tenantId: string,
   ticketId: string,
-  options: ListOptions<AttachmentRow> = { orderBy: { field: "createdAt", dir: "asc" } }
+  options?: ListOptions<AttachmentRow>
 ): Promise<PageResult<AttachmentRow>> {
   if (!(await getTicket(ticketId, tenantId))) return { data: [], total: 0 };
   const store = await getStore();
-  return pageCollection(store.attachments, { ticketId }, options);
+  return pageCollection(store.attachments, { ticketId }, options ?? { orderBy: { field: "createdAt", dir: "asc" } });
 }
 
 async function findAttachment(

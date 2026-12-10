@@ -35,10 +35,10 @@ export interface ChangeView extends ChangeRow {
 
 export async function listChanges(
   tenantId: string,
-  options: ListOptions<ChangeRow> = { orderBy: { field: "createdAt", dir: "desc" } }
+  options?: ListOptions<ChangeRow>
 ): Promise<PageResult<ChangeRow>> {
   const store = await getStore();
-  return pageCollection(store.changes, { tenantId }, options);
+  return pageCollection(store.changes, { tenantId }, options ?? { orderBy: { field: "createdAt", dir: "desc" } });
 }
 
 export async function getChangeView(id: string, tenantId?: string): Promise<ChangeView | null> {

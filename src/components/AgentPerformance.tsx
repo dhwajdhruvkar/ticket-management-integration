@@ -24,7 +24,7 @@ export function AgentPerformance({ children }: { children: (report: AgentPerform
       <label><LabelWithHint info={HINTS.perfPeriod}>Agent performance period</LabelWithHint><select className="select" value={range} onChange={(event) => setRange(event.target.value as PerformanceRange)}><option value="week">This week</option><option value="month">This month</option><option value="year">This year</option><option value="custom">Custom dates</option></select></label>
       {range === "custom" && <><label>Start date<input className="input" type="date" required value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>End date (inclusive)<input className="input" type="date" required min={from} value={to} onChange={(event) => setTo(event.target.value)} /></label></>}
       <label><LabelWithHint info={HINTS.perfTrend}>Trend by</LabelWithHint><select className="select" value={granularity} onChange={(event) => setGranularity(event.target.value as "" | Granularity)}><option value="">Auto</option><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
-      <button className="btn" disabled={loading}>Apply dates</button>
+      <button type="submit" className="btn" disabled={loading}>Apply dates</button>
     </form>
     {loading ? <p role="status">Loading performance…</p> : error ? <p role="alert">{error}</p> : report && <>
       <p className="muted">{report.period.from} – {report.period.to} · {report.period.timezone}. Resolutions are credited to the recorded resolver at the time of resolution. Live open workload is not date-filtered.</p>

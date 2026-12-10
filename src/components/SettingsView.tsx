@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiGetAll, apiSend } from "@/lib/api";
 import type {
@@ -1447,32 +1447,18 @@ function ApiKeysSection({ keys, onChanged }: { keys: ApiKeyView[]; onChanged: ()
                       key={a.id}
                       className="panel-2"
                       style={{
-                        display: "flex",
+                        display: "grid",
+                        gridTemplateColumns: "auto minmax(0, 1fr)",
                         alignItems: "center",
-                        gap: 8,
+                        columnGap: 8,
                         padding: "0.4rem 0.6rem",
                         cursor: requesterScoped ? "not-allowed" : "pointer",
                         opacity: requesterScoped ? 0.65 : 1,
                       }}
                     >
-                      <input type="checkbox" checked={agentIds.includes(a.id)} onChange={() => toggleAgent(a.id)} disabled={requesterScoped} />
-                      <span style={{ minWidth: 0 }}>
-                        <span
-                          style={{
-                            fontSize: "0.8rem",
-                            fontWeight: 600,
-                            display: "block",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {a.name}
-                        </span>
-                        <span className="muted" style={{ fontSize: "0.66rem", textTransform: "capitalize" }}>
-                          {a.role.replace("_", " ")}
-                        </span>
-                      </span>
+                      <input type="checkbox" checked={agentIds.includes(a.id)} onChange={() => toggleAgent(a.id)} disabled={requesterScoped} style={{ gridRow: "span 2" }} />
+                      <span style={{ fontSize: "0.8rem", fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.name}</span>
+                      <span className="muted" style={{ fontSize: "0.66rem", textTransform: "capitalize" }}>{a.role.replace("_", " ")}</span>
                     </label>
                   ))}
                 </div>
@@ -2022,6 +2008,9 @@ function OrganizationsSection() {
   const [editing, setEditing] = useState<OrganizationView | "new" | null>(null);
   const [draft, setDraft] = useState<OrganizationDraft>(EMPTY_ORGANIZATION);
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const confirmFieldRef = useRef<HTMLInputElement>(null);
+  const editorOpenerRef = useRef<HTMLElement | null>(null);
   const [provisioned, setProvisioned] = useState<ProvisionOrganizationResult | null>(null);
   const [discarding, setDiscarding] = useState<OrganizationView | null>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
@@ -2034,7 +2023,18 @@ function OrganizationsSection() {
     load();
   }, [load]);
 
+  // Focus follows the user's own action: into the form when it opens or a step changes, back when it closes.
+  useEffect(() => {
+    if (editing) firstFieldRef.current?.focus();
+    else if (editorOpenerRef.current?.isConnected) editorOpenerRef.current.focus();
+  }, [editing, wizardStep]);
+  // The dialog restores focus itself on close; this only chooses where it starts.
+  useEffect(() => {
+    if (discarding) confirmFieldRef.current?.focus();
+  }, [discarding]);
+
   function startCreate() {
+    editorOpenerRef.current = document.activeElement as HTMLElement | null;
     setDraft(EMPTY_ORGANIZATION);
     setWizardStep(1);
     setProvisioned(null);
@@ -2042,6 +2042,7 @@ function OrganizationsSection() {
   }
 
   function startEdit(organization: OrganizationView) {
+    editorOpenerRef.current = document.activeElement as HTMLElement | null;
     setDraft({
       name: organization.name,
       brand: organization.brand ?? "",
@@ -2240,16 +2241,17 @@ function OrganizationsSection() {
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
                 <label className="label" style={{ display: "grid", gap: 6 }}>
                   Organization name
-                  <input className="input" autoFocus required maxLength={120} placeholder="e.g. Acme Support" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+                  <input ref={firstFieldRef} className="input" required maxLength={120} placeholder="e.g. Acme Support" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
                 </label>
                 <label className="label" style={{ display: "grid", gap: 6 }}>
                   Display brand <span className="muted" style={{ fontWeight: 400 }}>(optional)</span>
                   <input className="input" maxLength={120} placeholder="Defaults to the organization name" value={draft.brand} onChange={(event) => setDraft((current) => ({ ...current, brand: event.target.value }))} />
                 </label>
               </div>
-              <label style={{ display: "flex", alignItems: "flex-start", gap: 9, marginTop: 12, cursor: "pointer", fontSize: "0.8rem" }}>
-                <input type="checkbox" checked={draft.isInternal} onChange={(event) => setDraft((current) => ({ ...current, isInternal: event.target.checked }))} style={{ marginTop: 2 }} />
-                <span><strong>Internal organization</strong><span className="muted" style={{ display: "block", marginTop: 2 }}>Protected platform tenants cannot be deleted.</span></span>
+              <label style={{ display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 9, rowGap: 2, alignItems: "start", marginTop: 12, cursor: "pointer", fontSize: "0.8rem" }}>
+                <input type="checkbox" checked={draft.isInternal} onChange={(event) => setDraft((current) => ({ ...current, isInternal: event.target.checked }))} style={{ marginTop: 2, gridRow: "span 2" }} />
+                <strong>Internal organization</strong>
+                <span className="muted">Protected platform tenants cannot be deleted.</span>
               </label>
             </>
           ) : null}
@@ -2258,7 +2260,7 @@ function OrganizationsSection() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
               <label className="label" style={{ display: "grid", gap: 6 }}>
                 Admin full name
-                <input className="input" autoFocus required maxLength={120} placeholder="e.g. Asha Sharma" value={draft.adminName} onChange={(event) => setDraft((current) => ({ ...current, adminName: event.target.value }))} />
+                <input ref={firstFieldRef} className="input" required maxLength={120} placeholder="e.g. Asha Sharma" value={draft.adminName} onChange={(event) => setDraft((current) => ({ ...current, adminName: event.target.value }))} />
               </label>
               <label className="label" style={{ display: "grid", gap: 6 }}>
                 Admin work email
@@ -2406,8 +2408,8 @@ function OrganizationsSection() {
           <label className="label" style={{ display: "grid", gap: 6 }}>
             Type organization code <span className="mono" style={{ color: "var(--text)", textTransform: "none" }}>{discarding?.slug}</span> to verify
             <input
+              ref={confirmFieldRef}
               className="input mono"
-              autoFocus
               autoComplete="off"
               spellCheck={false}
               value={deleteConfirmation}

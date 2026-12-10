@@ -30,10 +30,10 @@ export function articleEmbeddingText(a: { title: string; content: string; tags: 
 export async function listArticles(
   tenantId: string,
   where: Partial<ArticleRow> = {},
-  options: ListOptions<ArticleRow> = { orderBy: { field: "title", dir: "asc" } }
+  options?: ListOptions<ArticleRow>
 ): Promise<PageResult<ArticleRow>> {
   const store = await getStore();
-  return pageCollection(store.articles, { tenantId, ...where }, options);
+  return pageCollection(store.articles, { tenantId, ...where }, options ?? { orderBy: { field: "title", dir: "asc" } });
 }
 
 export async function getArticle(id: string, tenantId?: string): Promise<ArticleRow | null> {

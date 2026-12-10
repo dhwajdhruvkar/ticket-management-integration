@@ -952,13 +952,10 @@ function RequestDialog(props: {
   useOverlayBehavior(true, onClose, dialogRef);
 
   return (
+    // The backdrop only closes on a click on itself; the panel below is the dialog.
     <div
-      ref={dialogRef}
-      tabIndex={-1}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Submit a request"
-      onClick={onClose}
+      role="presentation"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{
         position: "fixed",
         inset: 0,
@@ -974,7 +971,11 @@ function RequestDialog(props: {
       }}
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        ref={dialogRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Submit a request"
         className="anim-scale-in"
         style={{
           width: "100%",

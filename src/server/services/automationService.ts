@@ -55,10 +55,10 @@ export interface Action {
 
 export async function listAutomations(
   tenantId: string,
-  options: ListOptions<AutomationRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<AutomationRow>
 ): Promise<PageResult<AutomationRow>> {
   const store = await getStore();
-  return pageCollection(store.automations, { tenantId }, options);
+  return pageCollection(store.automations, { tenantId }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export async function createAutomation(

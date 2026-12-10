@@ -1,5 +1,6 @@
 "use client";
 
+import { alphabetical } from "@/lib/alphabetical";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiGet, apiGetAll } from "@/lib/api";
@@ -90,13 +91,13 @@ export default function AuditViewer() {
   );
 
   useEffect(() => {
-    verify(false);
+    void verify(false); // verify reports its own failures
   }, [verify]);
 
   const actions = useMemo(() => {
     const set = new Set<string>();
     for (const r of records ?? []) set.add(r.action);
-    return [...set].sort();
+    return alphabetical(set);
   }, [records]);
 
   const filtered = useMemo(() => {
@@ -325,8 +326,10 @@ export default function AuditViewer() {
                       background: broken ? "var(--danger-bg)" : undefined,
                     }}
                   >
-                    <div
-                      style={{ display: "flex", gap: 14, cursor: "pointer", alignItems: "flex-start" }}
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      style={{ display: "flex", gap: 14, width: "100%", cursor: "pointer", alignItems: "flex-start", textAlign: "left", background: "none", border: 0, padding: 0, font: "inherit", color: "inherit" }}
                       onClick={() => setExpanded(isOpen ? null : r.index)}
                     >
                       {/* Chain node */}
@@ -351,9 +354,9 @@ export default function AuditViewer() {
                         <LinkIcon />
                       </span>
 
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="flex items-center justify-between" style={{ gap: 12 }}>
-                          <div className="flex items-center" style={{ gap: 10, minWidth: 0, flexWrap: "wrap" }}>
+                      <span style={{ display: "block", flex: 1, minWidth: 0 }}>
+                        <span className="flex items-center justify-between" style={{ gap: 12 }}>
+                          <span className="flex items-center" style={{ gap: 10, minWidth: 0, flexWrap: "wrap" }}>
                             <span
                               className="badge mono"
                               style={{
@@ -372,7 +375,7 @@ export default function AuditViewer() {
                             <span style={{ fontSize: "0.86rem", fontWeight: 600, color: "var(--text)" }}>
                               {auditActionLabel(r.action)}
                             </span>
-                          </div>
+                          </span>
                           <span
                             className="flex items-center"
                             style={{ gap: 8, flexShrink: 0 }}
@@ -386,8 +389,8 @@ export default function AuditViewer() {
                             </span>
                             <ChevronIcon open={isOpen} />
                           </span>
-                        </div>
-                        <div className="muted" style={{ fontSize: "0.72rem", marginTop: 3 }}>
+                        </span>
+                        <span className="muted" style={{ display: "block", fontSize: "0.72rem", marginTop: 3 }}>
                           {r.actor}
                           {r.ticketId ? (
                             <>
@@ -395,11 +398,12 @@ export default function AuditViewer() {
                             </>
                           ) : null}{" "}
                           · {new Date(r.timestamp).toLocaleString()}
-                        </div>
-                        <div
+                        </span>
+                        <span
                           className="mono"
                           title={r.hash}
                           style={{
+                            display: "block",
                             fontSize: "0.66rem",
                             color: "var(--muted-soft)",
                             marginTop: 4,
@@ -409,9 +413,9 @@ export default function AuditViewer() {
                           }}
                         >
                           Hash: {shortHash(r.hash)}
-                        </div>
-                      </div>
-                    </div>
+                        </span>
+                      </span>
+                    </button>
 
                     {isOpen ? (
                       <div

@@ -17,10 +17,8 @@ function redactText(value: string): string {
   const safe = value
     .replace(/\bBearer\s+[^\s,;]+/gi, `Bearer ${REDACTED}`)
     .replace(/\bnlk_[A-Za-z0-9_-]+\b/g, REDACTED)
-    .replace(
-      /([a-z][a-z0-9+.-]*:\/\/)([^@\s/]+)@/gi,
-      `$1${REDACTED}@`
-    )
+    // Credentials inside a URL. The lookbehind starts matching only after "://", which keeps this linear.
+    .replace(/(?<=[a-z0-9+.-]:\/\/)[^@\s/]+@/gi, `${REDACTED}@`)
     .replace(/(AccountKey=)[^;\s]+/gi, `$1${REDACTED}`)
     .replace(
       /([?&](?:token|api[_-]?key|secret|signature|sig)=)[^&\s]+/gi,

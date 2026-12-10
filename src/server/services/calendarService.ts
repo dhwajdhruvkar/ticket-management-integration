@@ -33,10 +33,10 @@ function assertValidWindow(startHour: number, endHour: number, workDays: number[
 
 export async function listCalendars(
   tenantId: string,
-  options: ListOptions<BusinessCalendarRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<BusinessCalendarRow>
 ): Promise<PageResult<BusinessCalendarRow>> {
   const store = await getStore();
-  return pageCollection(store.calendars, { tenantId }, options);
+  return pageCollection(store.calendars, { tenantId }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export async function createCalendar(

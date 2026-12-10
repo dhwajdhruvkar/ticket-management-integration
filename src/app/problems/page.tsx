@@ -115,9 +115,9 @@ export default function ProblemsPage() {
   );
 
   useEffect(() => {
-    if (isAgent) refreshList();
+    if (isAgent) void refreshList(); // both loaders catch and show their own errors
   }, [isAgent, refreshList]);
-  useEffect(() => { if (selectedId) loadDetail(selectedId); }, [selectedId, loadDetail]);
+  useEffect(() => { if (selectedId) void loadDetail(selectedId); }, [selectedId, loadDetail]);
 
   async function refreshAll() {
     await refreshList();

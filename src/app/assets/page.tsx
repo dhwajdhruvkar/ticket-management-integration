@@ -72,7 +72,7 @@ export default function AssetsPage() {
   }, []);
 
   useEffect(() => {
-    if (isAgent) refresh();
+    if (isAgent) void refresh(); // refresh catches and shows its own errors
   }, [isAgent, refresh]);
 
   async function run(key: string, fn: () => Promise<unknown>, ok: string) {

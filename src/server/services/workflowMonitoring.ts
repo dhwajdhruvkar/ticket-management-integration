@@ -65,7 +65,7 @@ export function bucketHealth(ticket: TicketRow, settings: WorkflowSettings, poli
   const stage = settings.stages[ticket.priority];
   if (!stage) throw new InvalidWorkflowDataError(ticket.id, "no workflow stage is configured for the ticket priority");
   const rawQueued: unknown = workflow.queuedAt;
-  const queuedMs = typeof rawQueued === "string" && rawQueued.trim() ? Date.parse(rawQueued) : typeof rawQueued === "number" ? rawQueued : NaN;
+  const queuedMs = typeof rawQueued === "string" && rawQueued.trim() ? Date.parse(rawQueued) : typeof rawQueued === "number" ? rawQueued : Number.NaN;
   if (!Number.isFinite(queuedMs)) throw new InvalidWorkflowDataError(ticket.id, "workflow.queuedAt is missing or not a valid timestamp");
   // Pause credits must be real numbers: NaN would silently collapse a calendar deadline to the queue time (a false escalation).
   const timings: unknown[] = [workflow.queuedPauseMins, workflow.queueWorkingPauseMins, ticket.slaPausedMins];

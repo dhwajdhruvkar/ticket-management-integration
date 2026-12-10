@@ -68,10 +68,10 @@ async function resolveDepartmentName(
 export async function listUsers(
   tenantId: string,
   where: Partial<UserRow> = {},
-  options: ListOptions<UserRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<UserRow>
 ): Promise<PageResult<UserRow>> {
   const store = await getStore();
-  return pageCollection(store.users, { tenantId, ...where }, options);
+  return pageCollection(store.users, { tenantId, ...where }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export interface CreateUserInput {

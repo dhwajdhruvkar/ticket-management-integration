@@ -75,7 +75,7 @@ export default function ChangesPage() {
 
   useEffect(() => {
     if (!isAgent) return;
-    refresh();
+    void refresh(); // refresh handles its own failure
     apiGetAll<UserRow>("/users").then(setUsers).catch(() => {});
   }, [isAgent, refresh]);
 

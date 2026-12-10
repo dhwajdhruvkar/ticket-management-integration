@@ -119,7 +119,7 @@ export default function TicketComposer({
   }
 
   function send() {
-    run(
+    void run( // run reports failures and clears the busy state
       "send",
       sendMessage,
       () => {
@@ -135,7 +135,7 @@ export default function TicketComposer({
   }
 
   function submitSolved() {
-    run(
+    void run(
       "solve",
       async () => {
         if (hasText && tab === "internal") {

@@ -22,7 +22,7 @@ const DECIMAL = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
 function readThreshold(name: string, raw: string | undefined, problems: string[]): number | "unset" | "invalid" {
   const value = raw?.trim();
   if (!value) return "unset";
-  const n = DECIMAL.test(value) ? Number(value) : NaN;
+  const n = DECIMAL.test(value) ? Number(value) : Number.NaN;
   if (!Number.isFinite(n) || n < 0 || n > 1) {
     problems.push(`${name} must be a number from 0 to 1.`);
     return "invalid";
@@ -104,11 +104,14 @@ const HINDI_REQUESTS: RegExp[] = [
 ];
 const HINDI_NEGATION = /(?:कभी|मत|नहीं|\sन\s|\sना\s)|\b(?:mat|nahi|kabhi)\b/i;
 
+/** How far back a negation is looked for. NEGATION only reaches about 50 characters, so this loses nothing. */
+const CONTEXT = 300;
+
 function asksForSecret(text: string): boolean {
   for (const pattern of SECRET_REQUESTS) {
     for (const match of text.matchAll(pattern)) {
       // "Never share your password" is advice, not a request: look just before the match, in the same sentence.
-      const before = text.slice(0, match.index).split(/[.?!\n]/).pop() ?? "";
+      const before = text.slice(Math.max(0, match.index - CONTEXT), match.index).split(/[.?!\n]/).pop() ?? "";
       if (!NEGATION.test(before)) return true;
     }
   }
@@ -122,7 +125,28 @@ function asksForSecret(text: string): boolean {
 // Links that ask people to sign in somewhere we do not control
 // ---------------------------------------------------------------------------
 
-const URL_LIKE = /\b(?:https?:\/\/[^\s<>()"'\]]+|(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|in|info|xyz|top|ru|click|link|app|example|support|help|online|site)\b(?:\/[^\s<>()"'\]]*)?)/gi;
+// A URL with a scheme, or a whole run of host characters (with any path) that linkIn() then judges.
+// Matching whole runs means each character is read once, however many dots a hostile text holds.
+const URL_LIKE = /https?:\/\/[^\s<>()"'\]]+|(?:(?!https?:\/\/)[a-z0-9.-])+(?:\/[^\s<>()"'\]]*)?/gi;
+const LINK_ENDINGS = new Set("com net org io co in info xyz top ru click link app example support help online site".split(" "));
+
+function trimEnd(text: string, chars: string): string {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
+/** The link inside a match: a full URL, or a bare domain with a familiar ending. Null for ordinary words. */
+function linkIn(match: string): string | null {
+  if (/^https?:\/\//i.test(match)) return trimEnd(match, ".,;:!?");
+  const slash = match.indexOf("/");
+  const labels = trimEnd(slash < 0 ? match : match.slice(0, slash), ".-").split(".");
+  let last = labels.length - 1;
+  while (last > 0 && !LINK_ENDINGS.has(labels[last].toLowerCase())) last--;
+  if (last < 1 || !labels[last - 1]) return null;
+  const host = labels.slice(0, last + 1).join(".");
+  return slash >= 0 && last === labels.length - 1 ? host + trimEnd(match.slice(slash), ".,;:!?") : host;
+}
 const SIGN_IN_WORDS = /sign[- ]?in|log[- ]?in|signin|login|verify|verification|password|credential|authenticat|reset|unlock|your account|mfa|secure|लॉग ?इन|साइन ?इन|पासवर्ड|सत्यापन/i;
 
 /** Domains a reply may send people to for signing in: the company's own, the app's, and AI_REPLY_TRUSTED_DOMAINS. */
@@ -140,21 +164,25 @@ function trustedDomains(): string[] {
 function suspiciousLink(text: string): boolean {
   const trusted = trustedDomains();
   const isTrusted = (host: string) => trusted.some((d) => host === d || host.endsWith(`.${d}`));
-  for (const match of text.matchAll(URL_LIKE)) {
-    const raw = match[0].replace(/[.,;:!?]+$/, "");
-    if (text[match.index - 1] === "@") continue; // an email address, not a link
-    let url: URL;
-    try {
-      url = new URL(/^https?:/i.test(raw) ? raw : `https://${raw}`);
-    } catch {
-      continue;
+  // Sentence by sentence, so each one is checked for sign-in words once, however many links it holds.
+  for (const sentence of text.split(/(?<=[.?!।\n])(?=\s)/)) {
+    let asksToSignIn: boolean | undefined;
+    for (const match of sentence.matchAll(URL_LIKE)) {
+      if (sentence[match.index - 1] === "@") continue; // an email address, not a link
+      const raw = linkIn(match[0]);
+      if (!raw) continue;
+      let url: URL;
+      try {
+        url = new URL(/^https?:/i.test(raw) ? raw : `https://${raw}`);
+      } catch {
+        continue;
+      }
+      const host = url.hostname.toLowerCase();
+      // Disguised destinations are never acceptable.
+      if (url.username || url.password || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.split(".").some((label) => label.startsWith("xn--"))) return true;
+      if (isTrusted(host)) continue;
+      if ((asksToSignIn ??= SIGN_IN_WORDS.test(sentence))) return true;
     }
-    const host = url.hostname.toLowerCase();
-    // Disguised destinations are never acceptable.
-    if (url.username || url.password || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.split(".").some((label) => label.startsWith("xn--"))) return true;
-    if (isTrusted(host)) continue;
-    const sentence = `${text.slice(0, match.index).split(/[.?!।\n]\s/).pop() ?? ""} ${raw} ${text.slice(match.index + raw.length).split(/[.?!।\n](?:\s|$)/)[0] ?? ""}`;
-    if (SIGN_IN_WORDS.test(sentence)) return true;
   }
   return false;
 }
@@ -177,6 +205,6 @@ export function checkPublicReply(text: string): ReplyCheck {
   if (/^\W*escalate\b\s*:?/i.test(trimmed) && (/^\W*ESCALATE\b/.test(trimmed) || /^\W*escalate\s*:/i.test(trimmed))) {
     return { ok: false, code: "escalation", reason: "This is an escalation instruction, not an answer." };
   }
-  if (/(?:^|\n)\s*ESCALATE\s*:/.test(trimmed)) return { ok: false, code: "escalation", reason: "The reply contains an escalation instruction." };
+  if (/^[^\S\r\n\u2028\u2029]*ESCALATE\s*:/m.test(trimmed)) return { ok: false, code: "escalation", reason: "The reply contains an escalation instruction." };
   return checkReplySafety(trimmed);
 }

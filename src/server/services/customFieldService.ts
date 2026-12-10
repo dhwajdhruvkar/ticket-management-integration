@@ -34,7 +34,7 @@ function deriveKey(label: string, taken: Set<string>): string {
     label
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
-      .replace(/^_+|_+$/g, "")
+      .replace(/^_|_$/g, "") // runs were just collapsed, so one at each end
       .slice(0, 40) || "field";
   let key = base;
   let n = 2;
@@ -44,10 +44,10 @@ function deriveKey(label: string, taken: Set<string>): string {
 
 export async function listCustomFields(
   tenantId: string,
-  options: ListOptions<CustomFieldDefRow> = { orderBy: { field: "order", dir: "asc" } }
+  options?: ListOptions<CustomFieldDefRow>
 ): Promise<PageResult<CustomFieldDefRow>> {
   const store = await getStore();
-  return pageCollection(store.customFieldDefs, { tenantId }, options);
+  return pageCollection(store.customFieldDefs, { tenantId }, options ?? { orderBy: { field: "order", dir: "asc" } });
 }
 
 export async function createCustomField(

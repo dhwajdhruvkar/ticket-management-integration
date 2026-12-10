@@ -21,10 +21,10 @@ import type {
 
 export async function listAssets(
   tenantId: string,
-  options: ListOptions<AssetRow> = { orderBy: { field: "tag", dir: "asc" } }
+  options?: ListOptions<AssetRow>
 ): Promise<PageResult<AssetRow>> {
   const store = await getStore();
-  return pageCollection(store.assets, { tenantId }, options);
+  return pageCollection(store.assets, { tenantId }, options ?? { orderBy: { field: "tag", dir: "asc" } });
 }
 
 export async function createAsset(
@@ -52,10 +52,10 @@ export async function createAsset(
 
 export async function listCIs(
   tenantId: string,
-  options: ListOptions<CIRow> = { orderBy: { field: "name", dir: "asc" } }
+  options?: ListOptions<CIRow>
 ): Promise<PageResult<CIRow>> {
   const store = await getStore();
-  return pageCollection(store.cis, { tenantId }, options);
+  return pageCollection(store.cis, { tenantId }, options ?? { orderBy: { field: "name", dir: "asc" } });
 }
 
 export async function createCI(

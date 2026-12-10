@@ -511,11 +511,10 @@ function ArticleDrawer({
   const reading = state.mode === "read";
 
   return (
+    // The backdrop only closes on a click on itself; the panel below is the dialog.
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={reading ? "Article" : state.mode === "edit" ? "Edit article" : "New article"}
-      onClick={onClose}
+      role="presentation"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       style={{
         position: "fixed",
         inset: 0,
@@ -529,7 +528,9 @@ function ArticleDrawer({
       }}
     >
       <div
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={reading ? "Article" : state.mode === "edit" ? "Edit article" : "New article"}
         style={{
           width: "min(620px, 100vw)",
           height: "100%",
