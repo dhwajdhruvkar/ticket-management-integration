@@ -18,6 +18,7 @@ import {
 } from "@/components/ui";
 import { PanelHeader } from "@/components/PanelHeader";
 import { HINTS } from "@/lib/hints";
+import { formatCompactMinutes, formatMinutes } from "@/lib/dashboardDurations";
 import {
   AlertIcon,
   BankIcon,
@@ -756,7 +757,6 @@ function PrimaryKpis({ metrics }: { metrics: Metrics }) {
   const pct = (n: number) => `${Math.round(n * 100)}%`;
   const money = (n: number) =>
     n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-  const mins = (n: number) => (n >= 60 ? `${(n / 60).toFixed(1)}h` : `${Math.round(n)}m`);
 
   const tiles: SpotlightProps[] = [
     {
@@ -780,7 +780,7 @@ function PrimaryKpis({ metrics }: { metrics: Metrics }) {
     },
     {
       label: "First response / MTTR",
-      value: `${mins(metrics.avgFirstResponseMins)} · ${mins(metrics.mttrMins)}`,
+      value: `${formatCompactMinutes(metrics.avgFirstResponseMins)} · ${formatCompactMinutes(metrics.mttrMins)}`,
       hint: "Average across resolved tickets",
       icon: <TimerIcon size={20} />,
       tone: "info",
@@ -1364,13 +1364,6 @@ function GroupBacklog({ metrics }: { metrics: Metrics }) {
 /* =========================================================================
    Agent leaderboard
    ========================================================================= */
-
-function formatMinutes(mins: number | null) {
-  if (mins === null) return "—";
-  const total = Math.round(mins);
-  const hours = Math.floor(total / 60);
-  return hours ? `${hours}h ${total % 60}m` : `${total % 60}m`;
-}
 
 function AgentLeaderboard({ metrics, report }: { metrics: Metrics; report?: AgentPerformanceReport }) {
   const board = metrics.leaderboard;
