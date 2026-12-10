@@ -24,6 +24,7 @@ Development agents can use the [agent tooling guide](docs/AGENT_TOOLING.md) for 
 - [`src/server/auth/rbac.ts`](src/server/auth/rbac.ts): role and permission rules.
 - [`prisma`](prisma): schema, migrations and seed data.
 - [`docs/EXTERNAL_API_GUIDE.md`](docs/EXTERNAL_API_GUIDE.md): integration setup and request examples.
+- [`docs/AI_PROVIDERS.md`](docs/AI_PROVIDERS.md): choosing and configuring the AI provider (Azure OpenAI, Gemini, Groq, OpenAI, Claude).
 
 ## Local development and deployment
 

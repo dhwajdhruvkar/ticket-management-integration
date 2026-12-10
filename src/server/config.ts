@@ -178,7 +178,6 @@ export const config = {
   auth,
   authMode,
   blobConnString,
-  llmProvider: val("LLM_PROVIDER"),
   demoMode,
   publicDemoAuth,
   localAccountAuth,
@@ -197,6 +196,9 @@ export const config = {
   features: {
     postgres: dataDriver === "prisma",
     azureOpenAI: allSet("AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"),
+    // Configured, not necessarily selected: see LLM_PROVIDER and src/server/ai/llm.ts.
+    openai: allSet("OPENAI_API_KEY", "OPENAI_MODEL"),
+    anthropic: allSet("ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"),
     entraId: entraConfigured,
     publicDemoAuth,
     localAccountAuth,

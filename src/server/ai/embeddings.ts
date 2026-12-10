@@ -53,7 +53,8 @@ async function azureEmbed(text: string): Promise<number[]> {
     headers: { "Content-Type": "application/json", "api-key": apiKey ?? "" },
     body: JSON.stringify({ input: text, dimensions: EMBEDDING_DIM }),
   });
-  if (!res.ok) throw new Error(`Azure OpenAI embeddings ${res.status}: ${await res.text()}`);
+  // Status only: an error body can echo the text that was sent.
+  if (!res.ok) throw new Error(`Azure OpenAI embeddings ${res.status}`);
   const json = (await res.json()) as { data?: { embedding?: number[] }[] };
   const vector = json.data?.[0]?.embedding;
   if (!vector || vector.length === 0) throw new Error("Empty embedding response");

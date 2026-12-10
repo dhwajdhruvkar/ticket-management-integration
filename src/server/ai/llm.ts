@@ -1,13 +1,20 @@
 // =============================================================================
 // Server-side LLM generation.
 //
-// Provider order: explicit LLM_PROVIDER, else Azure OpenAI (if configured),
-// else Gemini, else Groq, else a deterministic offline grounded template so
-// resolution never breaks. The key never leaves the server.
+// One provider answers each request, chosen deterministically (llmSelection):
+// LLM_PROVIDER if set, otherwise the first configured of Azure OpenAI, Gemini,
+// Groq, OpenAI, Anthropic. A failure is never retried on another provider: the
+// answer falls back to the offline template, flagged so it is not auto-sent.
+// With nothing configured the template is the normal offline mode. Keys never
+// leave the server. Retrieval and safety rules live outside this file, so they
+// are the same for every provider.
 // =============================================================================
 
 import { config } from "../config";
 import { logger } from "../observability/logger";
+import { anthropicChat, isWorkspaceId } from "./providers/anthropic";
+import { openaiChat } from "./providers/openai";
+import { kindForStatus, ProviderError, timeoutMs, type ChatResult, type ProviderErrorKind, type ProviderId } from "./providers/types";
 import type { SearchHit } from "./vectorSearch";
 
 export const TEMPLATE_MODEL = "helpdesk-offline-template";
@@ -15,6 +22,8 @@ export const TEMPLATE_MODEL = "helpdesk-offline-template";
 export interface GeneratedAnswer {
   answer: string;
   model: string;
+  /** Set when a selected provider could not answer and the offline template stands in for it. */
+  providerFailure?: ProviderErrorKind;
 }
 
 const SYSTEM_PROMPT = `You are the Netlink Support Assistant, an automated agent that resolves IT and HR support tickets.
@@ -44,105 +53,139 @@ export async function generateAnswer(
 
   try {
     const result = await chat(system, user);
-    if (result && result.text.trim()) return { answer: result.text.trim(), model: result.model };
+    if (result) return { answer: result.text.trim(), model: result.model };
   } catch (err) {
-    logger.error("LLM provider failed; using offline template", { error: err });
+    return { answer: templateAnswer(hits), model: TEMPLATE_MODEL, providerFailure: reportFailure(err) };
   }
   return { answer: templateAnswer(hits), model: TEMPLATE_MODEL };
 }
 
-/** Free-form completion for the AI service (classification, summaries, drafts). */
+/** Free-form completion for the AI service (classification, summaries, drafts). Null means "use the rules instead". */
 export async function complete(system: string, user: string): Promise<string | null> {
   try {
-    const result = await chat(system, user);
-    return result?.text?.trim() ?? null;
+    return (await chat(system, user))?.text.trim() ?? null;
   } catch (err) {
-    logger.error("LLM completion failed", { error: err });
+    reportFailure(err);
     return null;
   }
 }
 
+/** Logs which provider failed and why, never the prompt, the response body, a key or a workspace id. */
+function reportFailure(error: unknown): ProviderErrorKind {
+  const failure = error instanceof ProviderError ? error : new ProviderError("llm", "unavailable");
+  logger.error("LLM provider failed", { provider: failure.provider, kind: failure.kind, status: failure.status });
+  return failure.kind;
+}
+
 // ---------------------------------------------------------------------------
-// Provider routing
+// Provider selection
 // ---------------------------------------------------------------------------
 
-type ChatResult = { text: string; model: string };
+/** Automatic order. New providers are last, so adding their keys never moves an existing deployment off its provider. */
+const PROVIDERS: ProviderId[] = ["azure-openai", "gemini", "groq", "openai", "anthropic"];
 
+const REQUIRED: Record<ProviderId, string[]> = {
+  "azure-openai": ["AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY"],
+  gemini: ["GEMINI_API_KEY"],
+  groq: ["GROQ_API_KEY"],
+  openai: ["OPENAI_API_KEY", "OPENAI_MODEL"],
+  anthropic: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"],
+};
+
+const missing = (provider: ProviderId) =>
+  provider === "azure-openai"
+    ? config.features.azureOpenAI ? [] : REQUIRED[provider]
+    : REQUIRED[provider].filter((name) => !process.env[name]?.trim());
+
+export interface LlmSelection {
+  provider: ProviderId | null;
+  /** Why the chosen configuration cannot be used (variable names only, never values). */
+  problem?: string;
+}
+
+export function llmSelection(): LlmSelection {
+  const forced = process.env.LLM_PROVIDER?.trim().toLowerCase();
+  const provider = forced ? PROVIDERS.find((p) => p === forced) : PROVIDERS.find((p) => missing(p).length === 0);
+  if (!provider) return forced ? { provider: null, problem: `LLM_PROVIDER must be one of: ${PROVIDERS.join(", ")}.` } : { provider: null };
+  const absent = missing(provider);
+  if (absent.length) return { provider, problem: `${provider} needs ${absent.join(" and ")}.` };
+  const workspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+  if (provider === "anthropic" && workspaceId && !isWorkspaceId(workspaceId)) return { provider, problem: "ANTHROPIC_WORKSPACE_ID is not a workspace id (wrkspc_...)." };
+  return { provider };
+}
+
+const CALL: Record<ProviderId, (system: string, user: string) => Promise<ChatResult>> = {
+  "azure-openai": azureChat,
+  gemini: geminiChat,
+  groq: groqChat,
+  openai: openaiChat,
+  anthropic: anthropicChat,
+};
+
+/** One request to one provider. Null when no provider is configured at all. */
 async function chat(system: string, user: string): Promise<ChatResult | null> {
-  const forced = config.llmProvider?.toLowerCase();
-  const order = forced
-    ? [forced]
-    : [config.features.azureOpenAI ? "azure-openai" : null, "gemini", "groq"].filter(Boolean);
-
-  for (const provider of order as string[]) {
-    if (provider === "azure-openai" && config.features.azureOpenAI) {
-      return { text: await azureChat(system, user), model: `azure:${config.azureOpenAI.chatDeployment}` };
-    }
-    if (provider === "gemini" && process.env.GEMINI_API_KEY) {
-      const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.0-flash";
-      return { text: await geminiChat(process.env.GEMINI_API_KEY.trim(), model, system, user), model: `gemini:${model}` };
-    }
-    if (provider === "groq" && process.env.GROQ_API_KEY) {
-      const model = process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
-      return { text: await groqChat(process.env.GROQ_API_KEY.trim(), model, system, user), model: `groq:${model}` };
-    }
+  const { provider, problem } = llmSelection();
+  if (problem) {
+    logger.warn("LLM configuration problem", { provider, problem });
+    throw new ProviderError(provider ?? "llm", "configuration");
   }
-  return null;
+  return provider ? CALL[provider](system, user) : null;
 }
 
-async function azureChat(system: string, user: string): Promise<string> {
+/** POST with a timeout; failures carry only a category and status. */
+async function postJson<T>(provider: ProviderId, url: string, headers: Record<string, string>, body: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs()) });
+  } catch (error) {
+    throw new ProviderError(provider, (error as Error)?.name === "TimeoutError" ? "timeout" : "unavailable");
+  }
+  if (!res.ok) throw new ProviderError(provider, kindForStatus(res.status), res.status);
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ProviderError(provider, "malformed", res.status);
+  }
+}
+
+function answered(provider: ProviderId, model: string, text: string | undefined): ChatResult {
+  if (!text?.trim()) throw new ProviderError(provider, "empty");
+  return { text: text.trim(), model };
+}
+
+type Choices = { choices?: { message?: { content?: string } }[] };
+
+async function azureChat(system: string, user: string): Promise<ChatResult> {
   const { endpoint, apiKey, chatDeployment, apiVersion } = config.azureOpenAI;
-  const url = `${endpoint}/openai/deployments/${chatDeployment}/chat/completions?api-version=${apiVersion}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "api-key": apiKey ?? "" },
-    body: JSON.stringify({
-      temperature: 0.2,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-  if (!res.ok) throw new Error(`Azure OpenAI chat ${res.status}: ${await res.text()}`);
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return json.choices?.[0]?.message?.content ?? "";
+  const json = await postJson<Choices>(
+    "azure-openai",
+    `${endpoint}/openai/deployments/${chatDeployment}/chat/completions?api-version=${apiVersion}`,
+    { "api-key": apiKey ?? "" },
+    { temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }] }
+  );
+  return answered("azure-openai", `azure:${chatDeployment}`, json.choices?.[0]?.message?.content);
 }
 
-async function groqChat(apiKey: string, model: string, system: string, user: string): Promise<string> {
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-    }),
-  });
-  if (!res.ok) throw new Error(`Groq error ${res.status}: ${await res.text()}`);
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return json.choices?.[0]?.message?.content ?? "";
+async function groqChat(system: string, user: string): Promise<ChatResult> {
+  const model = process.env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile";
+  const json = await postJson<Choices>(
+    "groq",
+    "https://api.groq.com/openai/v1/chat/completions",
+    { Authorization: `Bearer ${process.env.GROQ_API_KEY!.trim()}` },
+    { model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: user }] }
+  );
+  return answered("groq", `groq:${model}`, json.choices?.[0]?.message?.content);
 }
 
-async function geminiChat(apiKey: string, model: string, system: string, user: string): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: user }] }],
-      generationConfig: { temperature: 0.2 },
-    }),
-  });
-  if (!res.ok) throw new Error(`Gemini error ${res.status}: ${await res.text()}`);
-  const json = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-  return (json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("");
+async function geminiChat(system: string, user: string): Promise<ChatResult> {
+  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.0-flash";
+  const json = await postJson<{ candidates?: { content?: { parts?: { text?: string }[] } }[] }>(
+    "gemini",
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    { "x-goog-api-key": process.env.GEMINI_API_KEY!.trim() }, // header, not the URL, so the key cannot end up in URL logs
+    { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: user }] }], generationConfig: { temperature: 0.2 } }
+  );
+  return answered("gemini", `gemini:${model}`, (json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join(""));
 }
 
 // ---------------------------------------------------------------------------

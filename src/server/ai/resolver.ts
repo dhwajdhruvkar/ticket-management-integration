@@ -138,7 +138,7 @@ export async function runAiResolution(ticketId: string): Promise<{ ticket: Ticke
   });
 
   // 2. Generate
-  const { answer, model } = await generateAnswer(ticket.subject, ticket.body, hits);
+  const { answer, model, providerFailure } = await generateAnswer(ticket.subject, ticket.body, hits);
 
   // 3. Score + 4. Decide, against the ticket as it is NOW (an approval or escalation may have arrived meanwhile).
   const current = await getTicket(ticketId);
@@ -146,7 +146,8 @@ export async function runAiResolution(ticketId: string): Promise<{ ticket: Ticke
   const changed = await notEligible(current);
   if (changed) return { ticket: current, outcome: { status: "skipped", message: `AI did not act. ${changed}` } };
   const { confidence, relevance, dominance } = scoreConfidence(hits, embeddingModel);
-  const hold = await humanHold(current);
+  // A stand-in template for a provider that failed is a draft for a person, never an automatic reply.
+  const hold = (await humanHold(current)) ?? (providerFailure ? `The AI provider could not answer (${providerFailure.replace("_", " ")}), so this is the offline template.` : null);
   const { decision, reasoning } = decide({ confidence, hasHits: hits.length > 0, answer, thresholds: thresholds(), hold });
 
   // Persist resolution + citations

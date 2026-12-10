@@ -31,11 +31,13 @@
     "deepmerge-ts": "8.0.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.19.0",
     "@prisma/client": "^6.19.3",
     "framer-motion": "^12.42.2",
     "lucide-react": "^1.24.0",
     "next": "16.3.7",
     "next-auth": "^5.0.0-beta.31",
+    "openai": "^7.72.0",
     "pdfkit": "^0.19.1",
     "react": "19.0.0",
     "react-dom": "19.0.0",
