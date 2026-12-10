@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { fail, ok, parseBody } from "@/server/http";
@@ -81,7 +82,7 @@ export async function POST(req: Request) {
   }
 
   if (payload.channel === "teams" && payload.teams) {
-    const reply = await handleTeamsActivity(payload.teams);
+    const reply = await asAiCaller(ctx, () => handleTeamsActivity(payload.teams!));
     return ok({ reply });
   }
 
@@ -103,7 +104,7 @@ export async function POST(req: Request) {
       if (match) ciIds.push(match.id);
     }
 
-    const ticket = await intakeTicket(tenantId, {
+    const ticket = await asAiCaller(ctx, () => intakeTicket(tenantId, {
       type: "incident",
       subject: alert.title,
       body: alert.description ?? `Automated alert from ${alert.source ?? "monitoring"}.`,
@@ -115,7 +116,7 @@ export async function POST(req: Request) {
       ciIds,
       tags: ["monitoring"],
       integrationKeyId: ctx.actor.apiKeyId,
-    });
+    }));
     return ok(ticket, { status: 201 });
   }
 
@@ -128,11 +129,12 @@ export async function POST(req: Request) {
   }
   const checked = checkTypeDetails(payload.catalogItemId ? "service_request" : payload.type, payload.typeDetails);
   if ("error" in checked) return fail(checked.error);
+  const { subject, body, requesterEmail } = payload;
   try {
-    const ticket = await intakeTicket(tenantId, {
-      subject: payload.subject,
-      body: payload.body,
-      requesterEmail: payload.requesterEmail,
+    const ticket = await asAiCaller(ctx, () => intakeTicket(tenantId, {
+      subject,
+      body,
+      requesterEmail,
       channel: (payload.channel as TicketChannel) ?? "api",
       source: payload.source ?? "intake",
       // Omitted type stays the old default (incident, or service request for a catalog item); details are sanitized and approval is derived from the catalog item server-side.
@@ -140,7 +142,7 @@ export async function POST(req: Request) {
       typeDetails: checked.details,
       catalogItemId: payload.catalogItemId,
       integrationKeyId: ctx.actor.apiKeyId,
-    });
+    }));
     return ok(ticket, { status: 201 });
   } catch (error) {
     if (error instanceof TicketInputError) return fail(error.message, error.status);

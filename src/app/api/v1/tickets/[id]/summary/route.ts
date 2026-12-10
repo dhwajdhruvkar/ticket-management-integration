@@ -1,3 +1,4 @@
+import { aiRequest } from "@/server/ai/gate";
 import { fail, ok } from "@/server/http";
 import { isResponse, loadTicket, requirePermission } from "@/server/guards";
 import { isAgentRole } from "@/server/auth/rbac";
@@ -25,6 +26,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
   );
   if (messages.length === 0) return fail("Nothing to summarise on this ticket yet.", 409);
-  const summary = await summarizeThread(ticket, messages);
-  return ok({ summary });
+  return aiRequest(ctx, async () => ok({ summary: await summarizeThread(ticket, messages) }));
 }

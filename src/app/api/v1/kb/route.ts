@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import {
   fail,
   listOptionsFromPagination,
@@ -66,6 +67,6 @@ export async function POST(req: Request) {
   if (!body?.title || !body?.content) return fail("title and content are required.");
   // A non-boolean (for example the string "false") must not be read as "public".
   if (body.isPublic !== undefined && typeof body.isPublic !== "boolean") return fail("isPublic must be true or false.");
-  const article = await createArticle(ctx.tenantId, body);
+  const article = await asAiCaller(ctx, () => createArticle(ctx.tenantId, body));
   return ok(article, { status: 201 });
 }

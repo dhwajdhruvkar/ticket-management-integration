@@ -14,6 +14,12 @@ import { createTicket } from "@/server/services/ticketService";
 import type { SearchHit } from "@/server/ai/vectorSearch";
 import type { TicketRow } from "@/server/domain/models";
 
+// The usage gate has its own tests (aiHardening); here it always allows the call.
+vi.mock("@/server/ai/gate", async (actual) => ({
+  ...(await actual<typeof import("@/server/ai/gate")>()),
+  acquireAiPermit: async () => ({ settle: async () => {} }),
+}));
+
 const ENV = ["LLM_PROVIDER", "LLM_TIMEOUT_MS", "GEMINI_API_KEY", "GEMINI_MODEL", "GROQ_API_KEY", "GROQ_MODEL", "OPENAI_API_KEY", "OPENAI_MODEL", "ANTHROPIC_API_KEY", "ANTHROPIC_MODEL", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_AUTH_TOKEN"];
 const OPENAI_KEY = "sk-test-openai-not-real";
 const CLAUDE_KEY = "sk-ant-test-not-real";
@@ -69,7 +75,7 @@ describe.each(PROVIDERS)("$name provider", ({ name, use, call, ok, model }) => {
 
   it("returns the internal result format", async () => {
     serve(() => ok("  Here are the steps.  "));
-    await expect(call()).resolves.toEqual({ text: "Here are the steps.", model });
+    await expect(call()).resolves.toMatchObject({ text: "Here are the steps.", model });
     expect(calls).toHaveLength(1);
   });
 
@@ -138,13 +144,20 @@ describe("OpenAI request", () => {
     const [sent] = calls;
     expect(sent.url).toBe("https://api.openai.com/v1/responses");
     expect(sent.headers.get("authorization")).toBe(`Bearer ${OPENAI_KEY}`);
-    expect(sent.body).toEqual({ model: "gpt-test", instructions: "be helpful", input: "ticket", max_output_tokens: 16000, store: false });
+    expect(sent.body).toEqual({ model: "gpt-test", instructions: "be helpful", input: "ticket", max_output_tokens: 4000, store: false });
   });
 
   it.each([
     [{ status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }, "truncated"],
     [{ status: "incomplete", incomplete_details: { reason: "content_filter" } }, "refusal"],
     [{ status: "failed" }, "unavailable"],
+    [{ status: "cancelled" }, "unavailable"],
+    [{ status: "queued" }, "malformed"],
+    [{ status: "in_progress" }, "malformed"],
+    [{ status: undefined }, "malformed"],
+    [{ status: "something_new" }, "malformed"],
+    [{ incomplete_details: { reason: "max_output_tokens" } }, "malformed"],
+    [{ output: [{ type: "message", status: "incomplete", content: [{ type: "output_text", text: "half" }] }] }, "truncated"],
     [{ output: [{ type: "message", content: [{ type: "refusal", refusal: "no" }] }] }, "refusal"],
   ])("handles %j", async (extra, kind) => {
     useOpenAI();
@@ -172,7 +185,7 @@ describe("Claude request", () => {
     expect(sent.headers.get("authorization")).toBe(`Bearer ${CLAUDE_KEY}`); // how the official SDK sends an API key
     expect(sent.headers.get("anthropic-workspace-id")).toBe(WORKSPACE); // an identifier in its own header, never the credential
     expect(sent.headers.get("anthropic-version")).toBeTruthy();
-    expect(sent.body).toEqual({ model: "claude-test", max_tokens: 16000, system: "be helpful", messages: [{ role: "user", content: "ticket" }] });
+    expect(sent.body).toEqual({ model: "claude-test", max_tokens: 4000, system: "be helpful", messages: [{ role: "user", content: "ticket" }] });
   });
 
   it("omits the header when no workspace id is set (a single-workspace key)", async () => {
@@ -231,9 +244,13 @@ describe("provider selection", () => {
     expect(llmSelection().provider).toBe("gemini");
   });
 
-  it("a key without a model does not activate a new provider", () => {
-    set("OPENAI_API_KEY", "ANTHROPIC_API_KEY");
-    expect(llmSelection()).toEqual({ provider: null });
+  it("a key without a model is reported as misconfigured, never a quiet switch to offline mode", async () => {
+    set("OPENAI_API_KEY");
+    expect(llmSelection().problem).toContain("OPENAI_MODEL");
+    await expect(complete("s", "u")).resolves.toBeNull();
+    const hits = [{ article: { title: "Guide", category: "IT", content: "Do the thing." }, score: 1 }] as unknown as SearchHit[];
+    await expect(generateAnswer("s", "b", hits)).resolves.toMatchObject({ model: TEMPLATE_MODEL, providerFailure: "configuration" });
+    expect(calls).toHaveLength(0);
   });
 
   it("LLM_PROVIDER wins, case-insensitively, and never falls back when it cannot be used", async () => {
@@ -251,13 +268,13 @@ describe("provider selection", () => {
 
   it("Gemini and Groq still work, with the Gemini key in a header rather than the URL", async () => {
     set("GEMINI_API_KEY");
-    serve(() => json({ candidates: [{ content: { parts: [{ text: "from gemini" }] } }] }));
+    serve(() => json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "from gemini" }] } }] }));
     await expect(complete("s", "u")).resolves.toBe("from gemini");
     expect(calls[0].url).not.toContain("key=");
     expect(calls[0].headers.get("x-goog-api-key")).toBe("k");
     vi.stubEnv("LLM_PROVIDER", "groq");
     set("GROQ_API_KEY");
-    serve(() => json({ choices: [{ message: { content: "from groq" } }] }));
+    serve(() => json({ choices: [{ finish_reason: "stop", message: { content: "from groq" } }] }));
     await expect(complete("s", "u")).resolves.toBe("from groq");
   });
 
@@ -273,7 +290,8 @@ describe.each(PROVIDERS)("existing AI features and guardrails with $name", ({ us
   const created: string[] = [];
   const articles: string[] = [];
   let n = 0;
-  beforeEach(() => use());
+  // Automatic sending is off by default; switched on here to prove the guardrails still hold without a person.
+  beforeEach(() => { use(); vi.stubEnv("AI_AUTO_SEND_ENABLED", "true"); });
   afterAll(async () => {
     const store = await getStore();
     for (const id of created) await store.tickets.remove(id);
@@ -341,6 +359,6 @@ describe.each(PROVIDERS)("existing AI features and guardrails with $name", ({ us
     expect(await publicReplies(ticket.id)).toEqual([]);
     const resolution = await resolutionOf(ticket.id);
     expect(resolution.model).toBe(TEMPLATE_MODEL);
-    expect(resolution.reasoning).toContain("could not answer (authentication)");
+    expect(resolution.reasoning).toContain("did not answer (authentication)");
   });
 });

@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import {
   fail,
   listOptionsFromPagination,
@@ -64,10 +65,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (body?.decision !== "approved" && body?.decision !== "rejected") {
     return fail("decision must be 'approved' or 'rejected'.");
   }
-  const updated = await decideTicketApproval(id, {
-    decision: body.decision,
-    approverName: ctx.actor.name,
-    comment: body.comment,
-  });
+  const { decision, comment } = body;
+  const updated = await asAiCaller(ctx, () => decideTicketApproval(id, { decision, approverName: ctx.actor.name, comment }));
   return updated ? ok(updated) : fail("No pending approval on this ticket.", 404);
 }

@@ -1,7 +1,7 @@
 // Anthropic Claude through the official SDK and the Messages API. Server only.
 
 import Anthropic from "@anthropic-ai/sdk";
-import { kindForStatus, MAX_OUTPUT_TOKENS, ProviderError, timeoutMs, type ChatResult } from "./types";
+import { kindForStatus, maxOutputTokens, ProviderError, timeoutMs, usageOf, withDeadline, type ChatResult } from "./types";
 
 const NAME = "anthropic";
 
@@ -29,11 +29,14 @@ export async function anthropicChat(system: string, user: string): Promise<ChatR
       apiKey,
       timeout: timeoutMs(),
       maxRetries: 0, // a retried request can be billed twice
+      logLevel: "off", // ANTHROPIC_LOG=debug must never write prompts or the workspace id to the logs
       // Needed for keys that are not tied to one workspace. It identifies the workspace; it is not a credential.
       ...(workspaceId ? { defaultHeaders: { "anthropic-workspace-id": workspaceId } } : {}),
     });
     // No temperature or thinking settings: current models reject or manage them, and the model is configurable.
-    const message = await client.messages.create({ model, max_tokens: MAX_OUTPUT_TOKENS, system, messages: [{ role: "user", content: user }] });
+    const message = await withDeadline(NAME, (signal) =>
+      client.messages.create({ model, max_tokens: maxOutputTokens(), system, messages: [{ role: "user", content: user }] }, { signal })
+    );
 
     if (!Array.isArray(message?.content)) throw new ProviderError(NAME, "malformed");
     if (message.stop_reason === "refusal") throw new ProviderError(NAME, "refusal");
@@ -43,7 +46,7 @@ export async function anthropicChat(system: string, user: string): Promise<ChatR
 
     const text = message.content.map((block) => (block.type === "text" ? block.text : "")).join("").trim();
     if (!text) throw new ProviderError(NAME, "empty");
-    return { text, model: `${NAME}:${model}` };
+    return { text, model: `${NAME}:${model}`, usage: usageOf(message.usage?.input_tokens, message.usage?.output_tokens) };
   } catch (error) {
     throw toProviderError(error);
   }

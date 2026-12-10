@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import {
   fail,
   listOptionsFromPagination,
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
   if (isResponse(ctx)) return ctx;
   const { tenantId } = ctx;
   const url = new URL(req.url);
-  if (url.searchParams.get("suggest") === "1") return ok(await suggestClusters(tenantId));
+  if (url.searchParams.get("suggest") === "1") return ok(await asAiCaller(ctx, () => suggestClusters(tenantId)));
   if (url.searchParams.get("metrics") === "1") return ok(await problemMetrics(tenantId));
 
   const filter: { status?: ProblemStatus; knownError?: boolean } = {};

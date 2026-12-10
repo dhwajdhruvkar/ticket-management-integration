@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import { z } from "zod";
 import { CATEGORIES, classifyTicket } from "@/server/ai/aiService";
 import type { TicketCategory } from "@/server/domain/models";
@@ -23,5 +24,5 @@ export async function POST(req: Request) {
   const input = await parseBody(req, Input);
   if (isResponse(input)) return input;
   const { subject, body, ...context } = input;
-  return ok(await classifyTicket(subject, body, context));
+  return ok(await asAiCaller(ctx, () => classifyTicket(subject, body, context)));
 }

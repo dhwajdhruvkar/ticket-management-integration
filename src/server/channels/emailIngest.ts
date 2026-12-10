@@ -13,6 +13,7 @@
 // so a crash mid-pipeline cannot double-ingest on the next poll.
 // =============================================================================
 
+import { asAiChannel } from "../ai/gate";
 import { appendAudit } from "../audit/auditChain";
 import { getStore } from "../data";
 import { newId, now } from "../domain/ids";
@@ -166,13 +167,13 @@ export async function processInboundEmail(
         payload: { via: match.via, from, subject: mail.subject },
       });
     } else {
-      const ticket = await intakeTicket(tenantId, {
+      const ticket = await asAiChannel(tenantId, "email", () => intakeTicket(tenantId, {
         subject: mail.subject || "(no subject)",
         body: rawText || "(empty email body)",
         requesterEmail: from,
         channel: "email",
         source: "mailbox",
-      });
+      }));
       ticketId = ticket.id;
     }
 

@@ -44,16 +44,16 @@ export async function search(
 
   for (const a of articles) {
     if (a.embeddingModel !== model || a.embedding.length !== vector.length) {
-      const { vector: v } = await embed(articleEmbeddingText(a));
-      a.embedding = v;
-      a.embeddingModel = model;
-      await store.articles.update(a.id, { embedding: v, embeddingModel: model });
+      const made = await embed(articleEmbeddingText(a));
+      a.embedding = made.vector;
+      a.embeddingModel = made.model; // the model that produced this vector, which may be the fallback
+      await store.articles.update(a.id, { embedding: made.vector, embeddingModel: made.model });
     }
   }
 
   const scored: SearchHit[] = articles.map((article) => ({
     article,
-    score: cosineSimilarity(vector, article.embedding),
+    score: article.embeddingModel === model ? cosineSimilarity(vector, article.embedding) : 0,
   }));
   scored.sort((a, b) => b.score - a.score);
   return { hits: scored.slice(0, k), model, total: scored.length };

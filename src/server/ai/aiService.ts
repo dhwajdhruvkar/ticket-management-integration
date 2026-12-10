@@ -11,7 +11,7 @@
 //   - suggestProblemClusters: group similar open incidents (Problem Mgmt)
 // =============================================================================
 
-import { complete } from "./llm";
+import { complete, completeOrExplain } from "./llm";
 import { cosineSimilarity, embed } from "./embeddings";
 import { derivePriority, PRIORITY_ORDER } from "../domain/priority";
 import type {
@@ -52,13 +52,17 @@ export interface ClassificationContext {
 
 export async function classifyTicket(subject: string, body: string, context?: ClassificationContext): Promise<Classification> {
   const text = `${subject}\n${body}`;
+  // The built-in rules run first and are the floor: the model may raise impact or urgency, never lower them.
+  const floor = applyBusinessRules(heuristicClassify(text), text, context);
   const llm = await complete(
     "You classify IT/HR support tickets following ITIL. Respond ONLY with compact JSON.",
-    `Classify this ticket. "impact" is the scope of business effect; "urgency" is the time sensitivity. Return JSON {"category": one of ${JSON.stringify(CATEGORIES)}, "impact": one of ["low","medium","high"], "urgency": one of ["low","medium","high"], "sentiment": one of ["positive","neutral","negative"]}.\n\nTICKET:\n${text}`
+    `Classify this ticket. "impact" is the scope of business effect; "urgency" is the time sensitivity. Return JSON {"category": one of ${JSON.stringify(CATEGORIES)}, "impact": one of ["low","medium","high"], "urgency": one of ["low","medium","high"], "sentiment": one of ["positive","neutral","negative"]}.\n\nTICKET:\n${text}`,
+    "classification"
   );
   const parsed = safeJson(llm);
-  const base: Classification = parsed && isClassification(parsed)
-    ? {
+  if (!parsed || !isClassification(parsed)) return floor;
+  const suggested = applyBusinessRules(
+    {
         source: "ai",
         explanation: `AI assessed ${parsed.impact} impact and ${parsed.urgency} urgency; priority follows the ITIL matrix.`,
         category: parsed.category as TicketCategory,
@@ -67,14 +71,33 @@ export async function classifyTicket(subject: string, body: string, context?: Cl
         priority: derivePriority(parsed.impact as ImpactLevel, parsed.urgency as ImpactLevel),
         sentiment: parsed.sentiment as Classification["sentiment"],
         factors: [],
-      }
-    : heuristicClassify(text);
-  return applyBusinessRules(base, text, context);
+    },
+    text,
+    context
+  );
+  return atLeast(suggested, floor);
+}
+
+/** `result` raised to `floor` wherever the floor is higher. */
+function atLeast(result: Classification, floor: Classification): Classification {
+  const impact = RANK[result.impact] >= RANK[floor.impact] ? result.impact : floor.impact;
+  const urgency = RANK[result.urgency] >= RANK[floor.urgency] ? result.urgency : floor.urgency;
+  let priority = derivePriority(impact, urgency);
+  for (const p of [result.priority, floor.priority]) if (PRIORITY_ORDER.indexOf(p) < PRIORITY_ORDER.indexOf(priority)) priority = p;
+  const raised = impact !== result.impact || urgency !== result.urgency || priority !== result.priority;
+  return { ...result, impact, urgency, priority, factors: [...new Set([...result.factors, ...floor.factors])], explanation: result.explanation + (raised ? " Raised to the built-in rules' minimum." : "") };
+}
+
+/** The priority the rules alone require for this text: used to protect tickets whatever a model said. */
+export function rulePriority(text: string): TicketPriority {
+  return applyBusinessRules(heuristicClassify(text), text).priority;
 }
 
 const RANK: Record<ImpactLevel, number> = { low: 0, medium: 1, high: 2 };
 const SECURITY_WORDS = /(phish|malware|ransomware|breach|compromis|virus|unauthori[sz]ed access|data leak)/i;
 const OUTAGE_WORDS = /(outage|down for (everyone|all)|all users|entire (office|company))/i;
+// Pay not going out, or work stopped for a whole function, is business critical.
+const BUSINESS_CRITICAL = /(payroll|salar(y|ies)|वेतन|सैलरी)[^.!?\n]{0,80}(due|deadline|cannot|can't|can not|unable|fail|down|stuck|blocked|today|hour|नहीं)|(cannot|can't|can not|unable to|failed to)[^.!?\n]{0,40}(run|process|release|pay)[^.!?\n]{0,20}(payroll|salar)|production (is )?down|business[- ]critical/i;
 
 /**
  * Context and text rules applied after the LLM or heuristic result. They raise
@@ -108,6 +131,11 @@ export function applyBusinessRules(base: Classification, text: string, context: 
     impact = raise(impact, "high");
     addFactor("Service outage wording");
   }
+  if (BUSINESS_CRITICAL.test(text)) {
+    impact = raise(impact, "high");
+    urgency = raise(urgency, "high");
+    addFactor("Business-critical wording");
+  }
   if (context.vip === true) {
     urgency = raise(urgency, "high");
     addFactor("VIP requester");
@@ -133,7 +161,8 @@ export async function suggestTags(subject: string, body: string): Promise<string
   const text = `${subject}\n${body}`;
   const llm = await complete(
     "You suggest short lowercase tags for IT/HR support tickets. Respond ONLY with compact JSON.",
-    `Suggest 2-5 concise tags (lowercase, single words or hyphenated, no spaces). Return JSON {"tags": ["tag1","tag2"]}.\n\nTICKET:\n${text}`
+    `Suggest 2-5 concise tags (lowercase, single words or hyphenated, no spaces). Return JSON {"tags": ["tag1","tag2"]}.\n\nTICKET:\n${text}`,
+    "tags"
   );
   const parsed = safeJson(llm);
   if (parsed && Array.isArray(parsed.tags)) {
@@ -155,9 +184,10 @@ export interface Translation {
 export async function translateText(text: string, targetLang: string): Promise<Translation> {
   const trimmed = text.trim();
   if (!trimmed) return { translated: "" };
-  const llm = await complete(
+  const llm = await completeOrExplain(
     "You are a translator for IT/HR support messages. Preserve technical terms and formatting. Respond ONLY with the translated text — no preamble, notes, or quotes.",
-    `Translate the following into ${targetLang}:\n\n${trimmed}`
+    `Translate the following into ${targetLang}:\n\n${trimmed}`,
+    "translation"
   );
   if (llm) return { translated: llm.trim() };
   // Offline fallback: return the original so the UI degrades gracefully.
@@ -168,14 +198,16 @@ export async function summarizeThread(
   ticket: TicketRow,
   messages: TicketMessageRow[]
 ): Promise<string> {
+  // Internal notes never leave for a provider; names are replaced by roles.
   const transcript = [
     `Subject: ${ticket.subject}`,
     `Body: ${ticket.body}`,
-    ...messages.map((m) => `${m.authorName} (${m.visibility}): ${m.body}`),
+    ...messages.filter((m) => m.visibility !== "internal").map((m) => `${m.authorKind}: ${m.body}`),
   ].join("\n");
-  const llm = await complete(
+  const llm = await completeOrExplain(
     "You summarize support ticket conversations for an agent. 2-3 sentences, factual.",
-    `Summarize the current state and next step for this ticket:\n\n${transcript}`
+    `Summarize the current state and next step for this ticket:\n\n${transcript}`,
+    "summary"
   );
   if (llm) return llm;
   // Heuristic: first line of body + last message.
@@ -195,7 +227,8 @@ export async function assessChangeRisk(input: {
 }): Promise<ChangeRisk> {
   const llm = await complete(
     "You are a change-management risk assessor. Respond ONLY with JSON.",
-    `Assess deployment risk. Return JSON {"score": 0-100 integer, "rationale": short string}.\n\nType: ${input.type}\nTitle: ${input.title}\nDescription: ${input.description}`
+    `Assess deployment risk. Return JSON {"score": 0-100 integer, "rationale": short string}.\n\nType: ${input.type}\nTitle: ${input.title}\nDescription: ${input.description}`,
+    "change_risk"
   );
   const parsed = safeJson(llm);
   if (parsed && typeof parsed.score === "number") {

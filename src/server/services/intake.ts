@@ -149,7 +149,9 @@ export async function processTicketPipeline(
     (afterRules.type === "incident" || afterRules.type === "service_request") &&
     opts.autoResolve !== false
   ) {
+    // One attempt: resolveTicket retries its own database writes, and repeating it here would pay for the model again.
     await withRetry(() => resolveTicket(ticketId), {
+      attempts: 1,
       step: "ai_triage",
       tenantId: ticket.tenantId,
       ticketId,

@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import { fail, paginated, parsePagination } from "@/server/http";
 import { isResponse, requirePermission } from "@/server/guards";
 import { isAgentRole } from "@/server/auth/rbac";
@@ -35,14 +36,14 @@ export async function GET(req: Request) {
     return paginated({ query: q, model: null, hits: [] }, 0, pagination);
   }
 
-  const { hits, model, total } = await search(
+  const { hits, model, total } = await asAiCaller(ctx, () => search(
     ctx.tenantId,
     q,
     pagination.skip + pagination.take,
     {
     publicOnly: !isAgentRole(ctx.role),
     }
-  );
+  ));
   return paginated(
     {
       query: q,

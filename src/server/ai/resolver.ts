@@ -6,7 +6,8 @@
 //   confidence >= auto threshold    -> auto_resolve (reply + resolve)
 //   confidence >= suggest threshold -> suggest (draft for an agent)
 //   otherwise                       -> escalate (human queue)
-// Guardrails (see guardrails.ts and humanHold below): whatever the confidence,
+// Automatic sending is OFF (AI_AUTO_SEND_ENABLED): every answer is a draft.
+// Even when switched on, guardrails (guardrails.ts and humanHold below) mean
 // nothing is sent automatically for P1, security-sensitive, workflow, change,
 // already-escalated or previously-rejected tickets; approval-held and on-hold
 // tickets are not processed at all; unsafe text is never sent.
@@ -17,7 +18,10 @@ import { getStore } from "../data";
 import { newId, now } from "../domain/ids";
 import { addMessage, getTicket, mutateTicket, recordEvent } from "../services/ticketService";
 import { logger } from "../observability/logger";
-import { generateAnswer } from "./llm";
+import { generateAnswer, TEMPLATE_MODEL, type GeneratedAnswer } from "./llm";
+import { rulePriority } from "./aiService";
+import { acquireLease } from "../data/lease";
+import { DEMO_MESSAGE } from "./gate";
 import { search, snippetFor, type SearchHit } from "./vectorSearch";
 import { BOW_MODEL } from "./embeddings";
 import { checkPublicReply, detectSecurityConcern, parseThresholds, type Thresholds } from "./guardrails";
@@ -66,6 +70,14 @@ interface Facts {
   hold: string | null;
 }
 
+/** Off unless the operator sets exactly "true". Leave it off until answers have been evaluated. */
+export const autoSendEnabled = () => process.env.AI_AUTO_SEND_ENABLED === "true";
+
+function standInReason(failure: NonNullable<GeneratedAnswer["providerFailure"]>): string {
+  if (failure === "public_demo") return `${DEMO_MESSAGE} This is the offline template.`;
+  return `The AI provider did not answer (${failure.replaceAll("_", " ")}), so this is the offline template.`;
+}
+
 export function decide({ confidence, hasHits, answer, thresholds: th, hold }: Facts): { decision: ResolutionDecision; reasoning: string } {
   const pct = `${(confidence * 100).toFixed(0)}%`;
   if (!hasHits) return { decision: "escalate", reasoning: "No public knowledge base article matches this request." };
@@ -77,6 +89,7 @@ export function decide({ confidence, hasHits, answer, thresholds: th, hold }: Fa
   if (confidence >= th.autoResolve) {
     if (!th.autoResolveEnabled) return { decision: "suggest", reasoning: "Automatic resolution is off because its thresholds are misconfigured. Drafted for an agent to review." };
     if (hold) return { decision: "suggest", reasoning: `${hold} Drafted for an agent to review.` };
+    if (!autoSendEnabled()) return { decision: "suggest", reasoning: `Confidence ${pct}. Automatic sending is off: drafted for an agent to review.` };
     return { decision: "auto_resolve", reasoning: `Confidence ${pct} >= auto-resolve threshold with a clear top match.` };
   }
   return { decision: "suggest", reasoning: `${hold ? `${hold} ` : ""}Confidence ${pct} is in the assist band. Drafted a reply for an agent to review.` };
@@ -99,7 +112,8 @@ async function notEligible(ticket: TicketRow): Promise<string | null> {
 /** Tickets where the assistant may draft but a person decides; their status is left alone unless noted. */
 async function humanHold(ticket: TicketRow): Promise<string | null> {
   if (ticket.workflow) return "Mandatory human review: this answer is a draft only, not an automatic resolution.";
-  if (ticket.priority === "critical") return "The P1 (critical) guardrail keeps a human in the loop.";
+  // Judged from the ticket's own words as well as the stored priority, which a model or integration may have set.
+  if (ticket.priority === "critical" || rulePriority(`${ticket.subject}\n${ticket.body}`) === "critical") return "The P1 (critical) guardrail keeps a human in the loop.";
   const store = await getStore();
   const messages = await store.messages.list({ ticketId: ticket.id });
   const notes = (ticket.customFields as { issueContext?: { notes?: unknown } } | null | undefined)?.issueContext?.notes;
@@ -112,7 +126,34 @@ async function humanHold(ticket: TicketRow): Promise<string | null> {
   return null;
 }
 
+/** A short database retry for writes only. The model is never called from inside it. */
+async function persist<T>(step: string, write: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      logger.warn("retrying a database write after an AI answer", { step, attempt });
+      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
+    }
+  }
+}
+
+/** Only one run per ticket at a time, across all server instances: no double replies and no double billing. */
 export async function runAiResolution(ticketId: string): Promise<{ ticket: TicketRow; outcome: AiOutcome } | null> {
+  const release = await acquireLease(`ai-run:${ticketId}`);
+  if (!release) {
+    const ticket = await getTicket(ticketId);
+    return ticket ? { ticket, outcome: { status: "skipped", message: "AI is already working on this ticket." } } : null;
+  }
+  try {
+    return await resolveOnce(ticketId);
+  } finally {
+    await release().catch(() => logger.warn("could not release the AI run lease", { ticketId }));
+  }
+}
+
+async function resolveOnce(ticketId: string): Promise<{ ticket: TicketRow; outcome: AiOutcome } | null> {
   const ticket = await getTicket(ticketId);
   if (!ticket) return null;
   const skipped = await notEligible(ticket);
@@ -146,8 +187,9 @@ export async function runAiResolution(ticketId: string): Promise<{ ticket: Ticke
   const changed = await notEligible(current);
   if (changed) return { ticket: current, outcome: { status: "skipped", message: `AI did not act. ${changed}` } };
   const { confidence, relevance, dominance } = scoreConfidence(hits, embeddingModel);
-  // A stand-in template for a provider that failed is a draft for a person, never an automatic reply.
-  const hold = (await humanHold(current)) ?? (providerFailure ? `The AI provider could not answer (${providerFailure.replace("_", " ")}), so this is the offline template.` : null);
+  // The offline template is never an approved answer, whether it stands in for a provider or none is configured.
+  const standIn = providerFailure ? standInReason(providerFailure) : model === TEMPLATE_MODEL ? "This is the offline template, not a model answer." : null;
+  const hold = (await humanHold(current)) ?? standIn;
   const { decision, reasoning } = decide({ confidence, hasHits: hits.length > 0, answer, thresholds: thresholds(), hold });
 
   // Persist resolution + citations
@@ -164,22 +206,22 @@ export async function runAiResolution(ticketId: string): Promise<{ ticket: Ticke
     createdAt: now(),
   };
   // A ticket holds at most one resolution, so a re-run replaces the previous
-  // one. Its citations go with it: both drivers cascade that delete.
-  for (const old of await store.resolutions.list({ ticketId })) {
-    await store.resolutions.remove(old.id);
-  }
-  await store.resolutions.create(resolution);
-  for (const h of hits) {
-    const citation: CitationRow = {
-      id: newId("cit"),
-      resolutionId: resolution.id,
-      articleId: h.article.id,
-      title: h.article.title,
-      score: Number(h.score.toFixed(4)),
-      snippet: snippetFor(h.article),
-    };
-    await store.citations.create(citation);
-  }
+  // one (its citations cascade). Written atomically, so it is safe to retry.
+  await persist("resolution", () => store.transaction(async (tx) => {
+    for (const old of await tx.resolutions.list({ ticketId })) await tx.resolutions.remove(old.id);
+    await tx.resolutions.create(resolution);
+    for (const h of hits) {
+      const citation: CitationRow = {
+        id: newId("cit"),
+        resolutionId: resolution.id,
+        articleId: h.article.id,
+        title: h.article.title,
+        score: Number(h.score.toFixed(4)),
+        snippet: snippetFor(h.article),
+      };
+      await tx.citations.create(citation);
+    }
+  }));
 
   await appendAudit({
     tenantId: ticket.tenantId,
@@ -218,16 +260,16 @@ export async function runAiResolution(ticketId: string): Promise<{ ticket: Ticke
 
   if (decision === "suggest") {
     if (keepStatus) return done(current, "drafted", `A draft is ready for review. ${hold ?? ""}`.trim());
-    const updated = await mutateTicket(
+    const updated = await persist("status", () => mutateTicket(
       ticketId,
       { status: "pending_agent" },
       { type: "suggested", message: `Drafted a suggested reply for an agent (confidence ${(confidence * 100).toFixed(0)}%).`, meta: { decision } }
-    );
+    ));
     return done(updated, "drafted", `A draft is ready for review. ${hold ?? ""}`.trim());
   }
 
   if (keepStatus) return done(current, "escalated", reasoning);
-  const updated = await mutateTicket(ticketId, { status: "escalated" }, { type: "escalated", message: reasoning, meta: { decision } });
+  const updated = await persist("status", () => mutateTicket(ticketId, { status: "escalated" }, { type: "escalated", message: reasoning, meta: { decision } }));
   return done(updated, "escalated", reasoning);
 }
 
@@ -255,64 +297,72 @@ async function reviewable(ticketId: string, resolutionId: string) {
   return { ticket, store, resolution, state };
 }
 
+/** Runs one review action on a draft at a time, across all server instances. */
+async function reviewing<T>(resolutionId: string, work: () => Promise<T>): Promise<T> {
+  const release = await acquireLease(`ai-review:${resolutionId}`);
+  if (!release) throw new SuggestionError("Another agent is reviewing this suggestion right now.");
+  try {
+    return await work();
+  } finally {
+    await release().catch(() => logger.warn("could not release the review lease", { resolutionId }));
+  }
+}
+
 /**
  * An agent approves a draft. `reply` is exactly what the agent saw in the editor
  * (edited or not) and is what gets sent, after the same safety checks the
- * assistant's own text must pass.
+ * assistant's own text must pass. A blocked or failed send leaves the draft in
+ * place; if the server dies mid-way the claim expires and it can be retried.
  */
 export async function acceptSuggestion(ticketId: string, agent: Reviewer, resolutionId: string, reply: string): Promise<TicketRow | null> {
-  const found = await reviewable(ticketId, resolutionId);
-  if (!found) return null;
-  const { ticket, store, resolution, state } = found;
-  if (!state.sendable) throw new SuggestionError(state.blockedReason ?? "This draft cannot be sent.");
-  const check = checkPublicReply(reply);
-  if (!check.ok) throw new SuggestionError(`Not sent. ${check.reason}`, 422);
+  return reviewing(resolutionId, async () => {
+    const found = await reviewable(ticketId, resolutionId);
+    if (!found) return null;
+    const { ticket, store, resolution, state } = found;
+    if (!state.sendable) throw new SuggestionError(state.blockedReason ?? "This draft cannot be sent.");
+    const check = checkPublicReply(reply);
+    if (!check.ok) throw new SuggestionError(`Not sent. ${check.reason}`, 422);
 
-  // Claim the draft first so two agents (or a retry) cannot both send it.
-  const claimed = await store.resolutions.updateIf(
-    resolution.id,
-    { decision: "suggest", reasoning: resolution.reasoning },
-    { reasoning: `${resolution.reasoning} ${APPROVED_MARKER} ${agent.name}.` }
-  );
-  if (!claimed) throw new SuggestionError("Another agent has just reviewed this suggestion.");
-
-  const edited = reply.trim() !== resolution.answer.trim();
-  const audit = (action: string, sent: boolean) => appendAudit({
-    tenantId: ticket.tenantId, actor: `agent:${agent.name}`, action, ticketId,
-    // Never the reply text itself: only who, what and whether it changed.
-    payload: { resolutionId, agentId: agent.id ?? null, edited, sent, finalAction: sent ? "resolved" : "none", chars: reply.trim().length },
-  });
-  try {
-    const { agentResolve } = await import("../services/agentActions");
-    const updated = await agentResolve(ticketId, agent, reply);
+    const edited = reply.trim() !== resolution.answer.trim();
+    const audit = (action: string, sent: boolean) => appendAudit({
+      tenantId: ticket.tenantId, actor: `agent:${agent.name}`, action, ticketId,
+      // Never the reply text itself: only who, what and whether it changed.
+      payload: { resolutionId, agentId: agent.id ?? null, edited, sent, finalAction: sent ? "resolved" : "none", chars: reply.trim().length },
+    });
+    let updated: TicketRow | null;
+    try {
+      const { agentResolve } = await import("../services/agentActions");
+      updated = await agentResolve(ticketId, agent, reply);
+    } catch (error) {
+      await audit("ticket.suggestion.send_failed", false);
+      throw error;
+    }
+    await persist("approval mark", () => store.resolutions.update(resolution.id, { reasoning: `${resolution.reasoning} ${APPROVED_MARKER} ${agent.name}.` }));
     await audit("ticket.suggestion.accepted", !!updated);
     return updated;
-  } catch (error) {
-    // Nothing was sent: release the claim so the draft can be reviewed again.
-    await store.resolutions.update(resolution.id, { reasoning: resolution.reasoning });
-    await audit("ticket.suggestion.send_failed", false);
-    throw error;
-  }
+  });
 }
 
 /** An agent rejects a draft: nothing is sent, the draft can never be sent later, and a person owns the ticket. */
 export async function rejectSuggestion(ticketId: string, agent: Reviewer, resolutionId: string): Promise<TicketRow | null> {
-  const found = await reviewable(ticketId, resolutionId);
-  if (!found) return null;
-  const { ticket, store, resolution } = found;
-  const rejected = await store.resolutions.updateIf(
-    resolution.id,
-    { decision: "suggest", reasoning: resolution.reasoning },
-    { decision: "escalate", reasoning: `Draft rejected by ${agent.name}; it was not sent.` }
-  );
-  if (!rejected) throw new SuggestionError("Another agent has just reviewed this suggestion.");
+  return reviewing(resolutionId, async () => {
+    const found = await reviewable(ticketId, resolutionId);
+    if (!found) return null;
+    const { ticket, store, resolution } = found;
+    const rejected = await store.resolutions.updateIf(
+      resolution.id,
+      { decision: "suggest", reasoning: resolution.reasoning },
+      { decision: "escalate", reasoning: `Draft rejected by ${agent.name}; it was not sent.` }
+    );
+    if (!rejected) throw new SuggestionError("Another agent has just reviewed this suggestion.");
 
-  await recordEvent(ticketId, REJECTED_EVENT, `${agent.name} rejected the AI suggestion.`, { resolutionId });
-  // pending_agent exists only to hold a draft, so the ticket returns to the open queue; other states are kept.
-  const updated = !ticket.workflow && ticket.status === "pending_agent" ? await mutateTicket(ticketId, { status: "open" }) : ticket;
-  await appendAudit({
-    tenantId: ticket.tenantId, actor: `agent:${agent.name}`, action: "ticket.suggestion.rejected", ticketId,
-    payload: { resolutionId, agentId: agent.id ?? null, sent: false, finalAction: "rejected" },
+    await recordEvent(ticketId, REJECTED_EVENT, `${agent.name} rejected the AI suggestion.`, { resolutionId });
+    // pending_agent exists only to hold a draft, so the ticket returns to the open queue; other states are kept.
+    const updated = !ticket.workflow && ticket.status === "pending_agent" ? await mutateTicket(ticketId, { status: "open" }) : ticket;
+    await appendAudit({
+      tenantId: ticket.tenantId, actor: `agent:${agent.name}`, action: "ticket.suggestion.rejected", ticketId,
+      payload: { resolutionId, agentId: agent.id ?? null, sent: false, finalAction: "rejected" },
+    });
+    return updated;
   });
-  return updated;
 }

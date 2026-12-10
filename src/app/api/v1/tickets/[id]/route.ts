@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import { fail, ok, parseBody } from "@/server/http";
 import { isResponse, loadTicket, requirePermission } from "@/server/guards";
 import { isAgentRole } from "@/server/auth/rbac";
@@ -31,7 +32,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const patch = await parseBody(req, TicketFieldPatchSchema);
   if (isResponse(patch)) return patch;
   try {
-    const updated = await updateTicketFields(id, patch, ctx.actor);
+    const updated = await asAiCaller(ctx, () => updateTicketFields(id, patch, ctx.actor)); // a status change can run an AI automation
     return updated ? ok(updated) : fail("Ticket not found.", 404);
   } catch (error) {
     if (error instanceof WorkflowError) return fail(error.message, error.status);

@@ -10,6 +10,8 @@
 
 import { config } from "../config";
 import { logger } from "../observability/logger";
+import { acquireAiPermit, AiUnavailableError } from "./gate";
+import { redact } from "./redact";
 
 export const EMBEDDING_DIM = 384;
 export const BOW_MODEL = "helpdesk-hashed-bow-384";
@@ -22,13 +24,20 @@ export interface EmbedResult {
 
 export async function embed(text: string): Promise<EmbedResult> {
   if (config.features.azureOpenAI) {
+    // Embedding calls are paid too: same redaction and usage gate as chat; otherwise the local embedder is used.
+    const input = redact(text).slice(0, 8_000); // an index vector, not text anyone reads
     try {
-      const vector = await azureEmbed(text);
-      return { vector, model: AOAI_EMBED_MODEL };
+      const permit = await acquireAiPermit("embedding", Math.ceil(input.length / 3));
+      try {
+        const vector = await azureEmbed(input);
+        await permit.settle({ provider: "azure-openai", model: AOAI_EMBED_MODEL, outcome: "ok" });
+        return { vector, model: AOAI_EMBED_MODEL };
+      } catch (error) {
+        await permit.settle({ provider: "azure-openai", outcome: "unavailable" });
+        throw error;
+      }
     } catch (err) {
-      logger.error("Azure OpenAI embeddings failed; using hashed fallback", {
-        error: err,
-      });
+      if (!(err instanceof AiUnavailableError)) logger.error("Azure OpenAI embeddings failed; using hashed fallback", { error: err instanceof Error ? err.message : "unknown" });
     }
   }
   return { vector: bowEmbed(text), model: BOW_MODEL };
@@ -52,6 +61,7 @@ async function azureEmbed(text: string): Promise<number[]> {
     method: "POST",
     headers: { "Content-Type": "application/json", "api-key": apiKey ?? "" },
     body: JSON.stringify({ input: text, dimensions: EMBEDDING_DIM }),
+    signal: AbortSignal.timeout(15_000),
   });
   // Status only: an error body can echo the text that was sent.
   if (!res.ok) throw new Error(`Azure OpenAI embeddings ${res.status}`);

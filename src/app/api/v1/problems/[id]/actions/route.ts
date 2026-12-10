@@ -1,3 +1,4 @@
+import { aiRequest } from "@/server/ai/gate";
 import { fail, ok, readJson } from "@/server/http";
 import { actorContext } from "@/server/guards";
 import { can } from "@/server/auth/rbac";
@@ -31,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const payload = await readJson<Body>(req);
   if (!payload?.action) return fail("action is required.");
 
-  switch (payload.action) {
+  return aiRequest({ actor, tenantId }, async () => { switch (payload.action) {
     case "ai_root_cause": {
       if (!can(role, "problem.write")) return fail("Forbidden.", 403);
       const result = await aiSuggestRootCause(id, tenantId);
@@ -67,5 +68,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     default:
       return fail("Unknown action.");
-  }
+  } });
 }

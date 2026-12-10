@@ -14,7 +14,7 @@
 // =============================================================================
 
 import { appendAudit } from "../audit/auditChain";
-import { complete } from "../ai/llm";
+import { completeOrExplain } from "../ai/llm";
 import { suggestProblemClusters, type ProblemCluster } from "../ai/aiService";
 import { getStore } from "../data";
 import { pageCollection, type ListOptions, type PageResult } from "../data/store";
@@ -324,9 +324,10 @@ export async function aiSuggestRootCause(
   const view = await getProblemView(id, tenantId);
   if (!view) return null;
   const incidents = view.linkedIncidents.map((i) => `- ${i.subject}`).join("\n");
-  const suggestion = await complete(
+  const suggestion = await completeOrExplain(
     "You are an ITIL problem manager performing root cause analysis. Be concise and specific.",
-    `Problem: ${view.title}\nDescription: ${view.description}\nLinked incidents:\n${incidents || "(none yet)"}\n\nPropose the single most likely root cause in 1-2 sentences, then a one-line recommended permanent fix.`
+    `Problem: ${view.title}\nDescription: ${view.description}\nLinked incidents:\n${incidents || "(none yet)"}\n\nPropose the single most likely root cause in 1-2 sentences, then a one-line recommended permanent fix.`,
+    "root_cause"
   );
   return { rootCause: suggestion ?? "Insufficient signal to infer a root cause; gather more incident detail." };
 }

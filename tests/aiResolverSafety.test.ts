@@ -156,6 +156,7 @@ describe("resolver decisions", () => {
     ["medium", "0.3", "pending_agent"],
     ["low", "0.1", "escalated"],
   ])("%s retrieval strength (%s) -> %s", async (_label, score, status) => {
+    vi.stubEnv("AI_AUTO_SEND_ENABLED", "true"); // off by default; the thresholds are tested as if an operator had enabled it
     const w = await world();
     const t = await w.ticket({ subject: `Reset help score:${score}` });
     expect((await runAiResolution(t.id))?.ticket.status).toBe(status);

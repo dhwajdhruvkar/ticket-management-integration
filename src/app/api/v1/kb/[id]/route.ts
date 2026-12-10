@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import { fail, ok, readJson } from "@/server/http";
 import { isResponse, requirePermission } from "@/server/guards";
 import { isAgentRole } from "@/server/auth/rbac";
@@ -34,7 +35,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!patch) return fail("Invalid body.");
   // Omitted keeps the current visibility; anything but a real boolean is refused.
   if (patch.isPublic !== undefined && typeof patch.isPublic !== "boolean") return fail("isPublic must be true or false.");
-  const updated = await updateArticle(id, patch, ctx.tenantId);
+  const updated = await asAiCaller(ctx, () => updateArticle(id, patch, ctx.tenantId));
   return updated ? ok(updated) : fail("Article not found.", 404);
 }
 

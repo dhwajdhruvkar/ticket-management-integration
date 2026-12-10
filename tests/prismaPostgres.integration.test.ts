@@ -4,7 +4,7 @@
 // Needs PGLITE_DIR: a directory with @electric-sql/pglite, pglite-socket and
 // pglite-pgvector installed (none are project dependencies). Without it the
 // suite is skipped; it is never run against a hosted database.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,6 +19,12 @@ import { getWorkflowAlerts } from "@/server/services/workflowBoard";
 import { defaultWorkflowSettings } from "@/shared/workflow";
 import type { TicketRow, UserRow } from "@/server/domain/models";
 import { buildFixture } from "./helpers/ticketFixture";
+import { acceptSuggestion, runAiResolution } from "@/server/ai/resolver";
+import { acquireAiPermit, asAiChannel } from "@/server/ai/gate";
+import { acquireLease } from "@/server/data/lease";
+import { createTicket } from "@/server/services/ticketService";
+import { createArticle } from "@/server/services/kbService";
+import { config } from "@/server/config";
 
 const DIR = process.env.PGLITE_DIR;
 const PORT = 54331;
@@ -302,4 +308,67 @@ describe.skipIf(!DIR)("PrismaStore on real PostgreSQL vs MemoryStore", () => {
     } finally { delete g.__netlinkStore; }
   });
 
+
+  describe("AI safety claims on PostgreSQL (simultaneous requests)", () => {
+    const g = globalThis as unknown as { __netlinkStore?: Promise<unknown> };
+    const agent = { id: "ai_agent", name: "Asha Agent" };
+    const demoMode = config.demoMode;
+    let modelCalls = 0;
+
+    beforeAll(async () => {
+      g.__netlinkStore = Promise.resolve(pg);
+      Object.assign(config, { demoMode: false });
+      await pg.tenants.create({ id: "ai", name: "ai", slug: "ai", isInternal: false, createdAt: STAMP, updatedAt: STAMP } as never);
+      await pg.users.create({ id: agent.id, tenantId: "ai", name: agent.name, email: "agent@ai.test", role: "agent", active: true, createdAt: STAMP, updatedAt: STAMP } as UserRow);
+      const text = "Reset the office printer queue from the settings page";
+      await createArticle("ai", { title: text, content: text, category: "Hardware", isPublic: true });
+      vi.stubEnv("LLM_PROVIDER", "openai");
+      vi.stubEnv("OPENAI_API_KEY", "sk-test-not-real");
+      vi.stubEnv("OPENAI_MODEL", "gpt-test");
+      vi.stubEnv("AI_ENABLED_TENANTS", "ai");
+      vi.stubEnv("AI_AUTO_SEND_ENABLED", "true");
+      vi.stubGlobal("fetch", vi.fn(async () => {
+        modelCalls++;
+        return new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "Open settings and reset the queue [1]." }] }] }), { headers: { "content-type": "application/json" } });
+      }));
+    });
+    afterAll(() => { Object.assign(config, { demoMode }); vi.unstubAllEnvs(); vi.unstubAllGlobals(); delete g.__netlinkStore; });
+
+    const ticket = () => createTicket("ai", { subject: "Reset the office printer queue", body: "Reset the office printer queue from the settings page", requesterEmail: "req@ai.test" });
+    const replies = async (ticketId: string) => (await pg.messages.list({ ticketId })).filter((m) => m.visibility === "public" && m.authorKind !== "requester");
+
+    it("only one of many simultaneous claims wins", async () => {
+      const claims = await Promise.all(Array.from({ length: 6 }, () => acquireLease("pg-claim")));
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      await claims.find(Boolean)!();
+      expect(await acquireLease("pg-claim")).toBeTruthy();
+    });
+
+    it("simultaneous AI runs call the model once and send once", async () => {
+      const t = await ticket();
+      modelCalls = 0;
+      await asAiChannel("ai", "test", () => Promise.all([runAiResolution(t.id), runAiResolution(t.id), runAiResolution(t.id)]));
+      expect(modelCalls).toBe(1);
+      expect(await replies(t.id)).toHaveLength(1);
+    });
+
+    it("simultaneous approvals produce exactly one public reply", async () => {
+      const t = await ticket();
+      await pg.resolutions.create({ id: "res_pg_send", ticketId: t.id, answer: "Reset the queue from settings.", confidence: 0.6, decision: "suggest", reasoning: "r", model: "m", embeddingModel: "e", latencyMs: 1, createdAt: STAMP });
+      const attempts = await Promise.allSettled(Array.from({ length: 4 }, () => acceptSuggestion(t.id, agent, "res_pg_send", "Reset the queue from settings.")));
+      expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+      expect(await replies(t.id)).toHaveLength(1);
+    });
+
+    it("simultaneous requests cannot exceed the daily limit", async () => {
+      vi.stubEnv("AI_TENANT_DAILY_REQUESTS", "5");
+      vi.stubEnv("AI_USER_REQUESTS_PER_MINUTE", "100");
+      vi.stubEnv("AI_TENANT_CONCURRENCY", "20");
+      const used = (await pg.publicRateLimits.list()).find((r) => r.id.startsWith("ai:requests:ai:"))?.count ?? 0;
+      const results = await asAiChannel("ai", "test", () => Promise.allSettled(Array.from({ length: 8 }, () => acquireAiPermit("completion", 10))));
+      expect(results.filter((r) => r.status === "fulfilled").length).toBeLessThanOrEqual(5 - used);
+      const row = (await pg.publicRateLimits.list()).find((r) => r.id.startsWith("ai:requests:ai:"))!;
+      expect(row.count).toBeLessThanOrEqual(5);
+    });
+  });
 });

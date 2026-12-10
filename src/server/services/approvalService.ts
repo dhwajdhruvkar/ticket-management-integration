@@ -146,7 +146,9 @@ export async function decideTicketApproval(
   // Resume the intake pipeline (routing -> automations -> AI). Dynamic import
   // avoids a static intake <-> approvals cycle.
   const { processTicketPipeline } = await import("./intake");
+  // One attempt: each step inside retries itself, and a whole-pipeline retry could call the model again.
   await withRetry(() => processTicketPipeline(ticketId), {
+    attempts: 1,
     step: "approval_pipeline",
     tenantId: ticket.tenantId,
     ticketId,

@@ -1,3 +1,4 @@
+import { asAiChannel } from "@/server/ai/gate";
 import { NextResponse } from "next/server";
 import { currentTenantId } from "@/server/context";
 import { intakeTicket } from "@/server/services/intake";
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
   try {
     const input = normalizeGeneric(payload);
     const tenantId = await currentTenantId(req);
-    const ticket = await intakeTicket(tenantId, input);
+    const ticket = await asAiChannel(tenantId, "generic", () => intakeTicket(tenantId, input));
     return NextResponse.json({ ok: true, source: "generic", reference: ticket.reference, id: ticket.id });
   } catch (err) {
     const message = err instanceof AdapterError ? err.message : "Failed to ingest payload.";

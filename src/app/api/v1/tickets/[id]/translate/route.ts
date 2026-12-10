@@ -1,3 +1,5 @@
+import { PROMPT_LIMITS } from "@/server/ai/limits";
+import { aiRequest } from "@/server/ai/gate";
 import { fail, ok, readJson } from "@/server/http";
 import { isResponse, loadTicket, requirePermission } from "@/server/guards";
 import { translateText } from "@/server/ai/aiService";
@@ -30,5 +32,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!body?.text?.trim() || !body?.targetLang?.trim()) {
     return fail("text and targetLang are required.");
   }
-  return ok(await translateText(body.text, body.targetLang.trim()));
+  if (typeof body.text !== "string" || body.text.length > PROMPT_LIMITS.translation || String(body.targetLang).length > 40) {
+    return fail(`Translate at most ${PROMPT_LIMITS.translation.toLocaleString("en-US")} characters at a time.`, 422);
+  }
+  return aiRequest(ctx, async () => ok(await translateText(body.text, body.targetLang.trim())));
 }

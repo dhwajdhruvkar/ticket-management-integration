@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import {
   fail,
   listOptionsFromPagination,
@@ -48,5 +49,5 @@ export async function POST(req: Request) {
   if (isResponse(ctx)) return ctx;
   const body = await readJson<NewChangeInput>(req);
   if (!body?.title || !body?.description) return fail("title and description are required.");
-  return ok(await createChange(ctx.tenantId, body), { status: 201 });
+  return ok(await asAiCaller(ctx, () => createChange(ctx.tenantId, body)), { status: 201 });
 }

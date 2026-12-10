@@ -8,6 +8,8 @@ export interface ChatResult {
   text: string;
   /** "<provider>:<model>", stored with each AI resolution. */
   model: string;
+  /** The provider's own token count, when it reports one. */
+  usage?: { inputTokens: number; outputTokens: number };
 }
 
 export type ProviderErrorKind =
@@ -43,8 +45,15 @@ export function kindForStatus(status: number): ProviderErrorKind {
   return status >= 500 ? "unavailable" : "bad_request";
 }
 
-/** Ceiling for one reply; billed only for what is used. Reasoning tokens count against it. */
-export const MAX_OUTPUT_TOKENS = 16_000;
+/** Ceiling for one reply (reasoning tokens count against it): AI_MAX_OUTPUT_TOKENS from 256 to 16000, default 4000. */
+export function maxOutputTokens(): number {
+  const raw = process.env.AI_MAX_OUTPUT_TOKENS?.trim() ?? "";
+  const value = /^\d+$/.test(raw) ? Number(raw) : 0;
+  return value >= 256 && value <= 16_000 ? value : 4_000;
+}
+
+export const usageOf = (input: unknown, output: unknown): ChatResult["usage"] =>
+  typeof input === "number" && typeof output === "number" ? { inputTokens: input, outputTokens: output } : undefined;
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -53,4 +62,25 @@ export function timeoutMs(): number {
   const raw = process.env.LLM_TIMEOUT_MS?.trim() ?? "";
   const value = /^\d+$/.test(raw) ? Number(raw) : 0;
   return value >= 1 && value <= 120_000 ? value : DEFAULT_TIMEOUT_MS;
+}
+
+/**
+ * One deadline for the whole exchange, response body included. The signal aborts
+ * the request, and the race guarantees we stop waiting even if a library or
+ * runtime ignores it once headers have arrived.
+ */
+export async function withDeadline<T>(provider: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new ProviderError(provider, "timeout"));
+      controller.abort();
+    }, timeoutMs());
+  });
+  try {
+    return await Promise.race([work(controller.signal), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

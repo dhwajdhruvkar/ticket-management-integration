@@ -12,6 +12,7 @@
 // Outbound: the notifier posts to SLACK_WEBHOOK_URL when channel="slack".
 // =============================================================================
 
+import { asAiChannel } from "../ai/gate";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { config } from "../config";
 import { defaultTenantId } from "../data";
@@ -89,13 +90,13 @@ function requesterFor(user: string | undefined): string {
 async function openTicket(text: string, user: string | undefined): Promise<string> {
   const tenantId = await defaultTenantId();
   const subject = text.length > 80 ? `${text.slice(0, 77)}...` : text;
-  const ticket = await intakeTicket(tenantId, {
+  const ticket = await asAiChannel(tenantId, "slack", () => intakeTicket(tenantId, {
     subject: subject || "(no subject)",
     body: text,
     requesterEmail: requesterFor(user),
     channel: "chat",
     source: "slack",
-  });
+  }));
   return ticket.status === "auto_resolved"
     ? `Created ${ticket.reference} — the assistant resolved it instantly; check the ticket for steps.`
     : `Created ${ticket.reference}. An agent will follow up shortly.`;

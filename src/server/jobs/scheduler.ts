@@ -9,6 +9,7 @@
 // chain as job.failed. Started once from src/instrumentation.ts on boot.
 // =============================================================================
 
+import { asAiChannel } from "../ai/gate";
 import { appendAudit } from "../audit/auditChain";
 import { config } from "../config";
 import { getStore } from "../data";
@@ -88,7 +89,7 @@ export async function slaSweep(): Promise<void> {
             },
           });
         }
-        await runAutomationsSafe(tenant.id, "sla.breached", ticket.id);
+        await asAiChannel(tenant.id, "scheduler", () => runAutomationsSafe(tenant.id, "sla.breached", ticket.id));
         continue;
       }
 
@@ -122,7 +123,7 @@ export async function slaSweep(): Promise<void> {
             },
           });
         }
-        await runAutomationsSafe(tenant.id, "sla.at_risk", ticket.id);
+        await asAiChannel(tenant.id, "scheduler", () => runAutomationsSafe(tenant.id, "sla.at_risk", ticket.id));
       }
     }
   }

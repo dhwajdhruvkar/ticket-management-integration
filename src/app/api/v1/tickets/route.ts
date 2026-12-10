@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import {
   fail,
   listOptionsFromPagination,
@@ -207,7 +208,7 @@ export async function POST(req: Request) {
     // so they cannot observe other requesters' tickets in the tenant.
     if (actor.apiKeyId) body.integrationKeyId = actor.apiKeyId;
 
-    const ticket = await intakeTicket(tenantId, body);
+    const ticket = await asAiCaller(ctx, () => intakeTicket(tenantId, body));
     if (body.priorityMode === "manual") {
       await appendAudit({ tenantId, ticketId: ticket.id, actor: actor.name, action: "ticket.priority.overridden_at_intake",
         payload: { priority: ticket.priority, reason: body.priorityOverrideReason } });

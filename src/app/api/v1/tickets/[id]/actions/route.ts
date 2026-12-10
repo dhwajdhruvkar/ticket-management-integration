@@ -1,3 +1,4 @@
+import { asAiCaller } from "@/server/ai/gate";
 import { fail, ok, parseBody } from "@/server/http";
 import { z } from "zod";
 import { actorContext, isResponse, loadTicket } from "@/server/guards";
@@ -56,7 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
   }
 
-  try { switch (body.action) {
+  try { return await asAiCaller(ctx, async () => { switch (body.action) {
     case "assign":
       if (!can(role, "ticket.assign")) return fail("Forbidden.", 403);
       return respond(await assignTicket(id, body.assigneeId ?? null, actor, body.assignmentGroupId));
@@ -109,7 +110,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return respond(await rejectSuggestion(id, { id: actor.id, name: actor.name }, body.resolutionId));
     default:
       return fail("Unknown action.");
-  } } catch (error) {
+  } }); } catch (error) {
     if (error instanceof WorkflowError || error instanceof SuggestionError) return fail(error.message, error.status);
     throw error;
   }

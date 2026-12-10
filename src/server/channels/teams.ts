@@ -7,6 +7,7 @@
 // bot can echo back to the user.
 // =============================================================================
 
+import { asAiChannel } from "../ai/gate";
 import { defaultTenantId } from "../data";
 import { intakeTicket } from "../services/intake";
 
@@ -23,13 +24,13 @@ export async function handleTeamsActivity(activity: TeamsActivity): Promise<stri
   const requester = activity.from?.email ?? `${activity.from?.name ?? "teams-user"}@netlink.com`;
   const subject = text.length > 80 ? `${text.slice(0, 77)}...` : text;
 
-  const ticket = await intakeTicket(tenantId, {
+  const ticket = await asAiChannel(tenantId, "teams", () => intakeTicket(tenantId, {
     subject,
     body: text,
     requesterEmail: requester,
     channel: "teams",
     source: "teams-bot",
-  });
+  }));
 
   const statusLine =
     ticket.status === "auto_resolved"

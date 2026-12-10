@@ -8,6 +8,7 @@
 // record) + templated notifications.
 // =============================================================================
 
+import { checkReplySafety } from "../ai/guardrails";
 import { appendAudit } from "../audit/auditChain";
 import { DISPATCH_ROLES } from "../auth/rbac";
 import { getStore } from "../data";
@@ -38,6 +39,12 @@ async function tenantOf(ticketId: string): Promise<{ ticket: TicketRow; tenantId
   return ticket ? { ticket, tenantId: ticket.tenantId } : null;
 }
 
+/** Whatever wrote it, a message to a requester must not ask for credentials or point to a fake sign-in page. */
+function assertSafeForRequester(text: string): void {
+  const check = checkReplySafety(text);
+  if (!check.ok) throw new WorkflowError(`Not sent. ${check.reason} Edit the text and send it again.`, 422);
+}
+
 export async function agentReply(
   ticketId: string,
   agent: Actor,
@@ -48,6 +55,7 @@ export async function agentReply(
   const ctx = await tenantOf(ticketId);
   if (!ctx || !body.trim()) return null;
   const isPublic = visibility === "public";
+  if (isPublic) assertSafeForRequester(body);
 
   const patch: Partial<TicketRow> = {};
   if (isPublic && !ctx.ticket.firstRespondedAt) patch.firstRespondedAt = now();
@@ -80,6 +88,9 @@ export async function agentResolve(
   if (!ctx) return null;
   const ts = now();
   if (ctx.ticket.workflow && !ctx.ticket.workflow.acceptedAt) throw new WorkflowError("Accept the ticket before resolving it.");
+  // Both the reply and the resolution note reach the requester.
+  assertSafeForRequester(replyBody ?? "");
+  assertSafeForRequester(resolutionNotes ?? "");
   const patch: Partial<TicketRow> = { status: "resolved", resolvedAt: ts };
   if (agent.id) {
     const resolver = await (await getStore()).users.get(agent.id);
