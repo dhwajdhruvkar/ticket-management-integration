@@ -56,7 +56,7 @@ Record-level rules sit on top: requesters see only their own tickets and public 
 
 ### Where authorization is applied
 
-- 71 of 118 handlers call `requirePermission(req, "<permission>")` (some also inline-check). 27 handlers check inline with `can(actor.role, …)` after `actorContext`. The remainder are token or signature authenticated, public probes, or role-checked in the handler body (`organizations` create requires `super_admin`).
+- 71 of 116 handlers call `requirePermission(req, "<permission>")` (some also inline-check). 27 handlers check inline with `can(actor.role, …)` after `actorContext`. The remainder are token or signature authenticated, public probes, or role-checked in the handler body (`organizations` create requires `super_admin`).
 - The two styles differ on invalid keys: `requirePermission` answers **401** for a presented, invalid API key and 403 otherwise; the inline style answers 403 for both. See [risks V10](risks-and-recommendations.md#v10-two-authorization-idioms-give-different-status-codes).
 - **Impersonation.** `x-impersonate` lets `manager`, `tenant_admin` or `super_admin` act as another active user in their own tenant whose role rank is not higher; API keys cannot (`context.ts` `currentActor`). Whether an impersonated action is distinguishable in the audit chain was **not verified**: the actor object carries `impersonating: true`, but it was not traced into audit payloads.
 
@@ -67,7 +67,7 @@ Record-level rules sit on top: requesters see only their own tickets and public 
 **Gaps and risks.**
 
 1. **Ten models have no `tenantId`** (children such as `TicketMessage`, `Approval`, `Attachment`, `Resolution`). Isolation relies on every path loading the tenant-scoped parent first. There is no database enforcement (row-level security or composite keys). **Inferred risk**, no counter-example found in the paths read.
-2. **Channels route to the first tenant.** Webhooks, Graph and Brevo mail, Slack and Teams carry no tenant. `currentTenantId` falls back to `tenants[0]` and `defaultTenantId()` does the same. In a multi-tenant deployment every inbound channel ticket lands in one tenant, and "first" depends on the order the store returns (no `orderBy` on `tenants.list()`). **Verified**, [V3](risks-and-recommendations.md#v3-inbound-channels-have-no-tenant-routing).
+2. **Channels route to the first tenant.** Webhooks, Graph mail, Slack and Teams carry no tenant. `currentTenantId` falls back to `tenants[0]` and `defaultTenantId()` does the same. In a multi-tenant deployment every inbound channel ticket lands in one tenant, and "first" depends on the order the store returns (no `orderBy` on `tenants.list()`). **Verified**, [V3](risks-and-recommendations.md#v3-inbound-channels-have-no-tenant-routing).
 3. **Cross-tenant reads by superusers** (`super_admin`) are by design (`organizations` GET without scope).
 
 ## Inbound webhooks
@@ -95,13 +95,13 @@ sequenceDiagram
     end
 ```
 
-Per source: **generic**, **Zendesk**, **Freshdesk** use HMAC with `WEBHOOK_SECRET` or a per-source secret (`timingSafeEqual`); **Slack** uses Slack's v0 signature with `SLACK_SIGNING_SECRET`; **Brevo** uses a shared secret in `?token=` or `x-brevo-secret` compared with `===`. Without a configured secret, demo mode accepts the request and production rejects it. A non-constant-time comparison and a secret in a URL are [V7](risks-and-recommendations.md#v7-brevo-inbound-secret-compared-non-constant-time-and-placed-in-the-url).
+Per source: **generic**, **Zendesk**, **Freshdesk** use HMAC with `WEBHOOK_SECRET` or a per-source secret (`timingSafeEqual`); **Slack** uses Slack's v0 signature with `SLACK_SIGNING_SECRET`. Without a configured secret, demo mode accepts the request and production rejects it.
 
 ## Outbound trust
 
 - **Callbacks** (`integrationWebhookService.ts`): HMAC-signed, 5-second timeout, `redirect: "error"`, URL host resolved with `dns.lookup` and refused if any address is private or loopback (`isPrivateAddress`, `assertPublicTarget`), at-least-once with retries. This is a strong SSRF control. **Inferred** residual risk: DNS rebinding between the check and the connection is not addressed by the code read.
 - **LLM providers.** Keys stay server-side; ticket and article text is sent to the provider. No redaction or per-tenant opt-out exists in `src/server/ai`. **Existing**, listed as a privacy consideration, not a defect.
-- **Graph and Brevo.** Credentials in environment variables only; token fetches use 5–10 s timeouts and `redirect: "error"`.
+- **Graph.** Credentials in environment variables only; token fetches use 5–10 s timeouts and `redirect: "error"`.
 
 ## Transport, headers and browser controls
 
@@ -130,7 +130,7 @@ There is no explicit CSRF token or `Origin` check on cookie-authenticated JSON r
 | Input validation | zod on most writes; body size cap; server-owned fields stripped | route files, `http.ts` |
 | Rate limiting | In-memory per instance, plus DB-backed on public token routes | `rateLimit.ts`, `sharedRateLimit.ts` |
 | Brute-force protection | Account lockout; generic errors | `accountAccessService.ts` |
-| Webhook authentication | HMAC with replay window; Slack v0; Brevo shared secret | `webhookSecurity.ts` |
+| Webhook authentication | HMAC with replay window; Slack v0 | `webhookSecurity.ts` |
 | SSRF protection | Present on outbound callbacks | `integrationWebhookService.ts` |
 | Security headers | Present; CSP permissive for scripts | `next.config.mjs` |
 | Audit trail | Hash chain, transactional, verifiable | `auditChain.ts` |

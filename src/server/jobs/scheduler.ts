@@ -268,8 +268,8 @@ async function tick(): Promise<void> {
       () => retryPendingWebhookDeliveries().then(() => undefined),
       { attempts: 2 }
     );
-    // Graph is pull-based; Brevo is push (its webhook), so only poll for Graph.
-    if (config.emailProvider === "graph" && config.features.graph) {
+    // Inbound mail is pull-based: nothing arrives unless this poll runs.
+    if (config.emailProvider === "graph") {
       await runWithRetry("pollMailbox", () => pollMailbox().then(() => undefined), { attempts: 3 });
     }
   });

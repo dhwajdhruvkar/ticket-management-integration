@@ -43,8 +43,7 @@ export async function queueLifecycle(store: DataStore, ticket: TicketRow, eventI
 }
 
 export function outboundEmailConfigured(): boolean {
-  return config.emailProvider === "brevo" ? !!config.brevo.apiKey && !!config.brevo.sender
-    : config.emailProvider === "graph" && config.features.graph && !!config.graph.mailbox;
+  return config.emailProvider === "graph";
 }
 
 export function publicAppOrigin(): string | null {
@@ -56,17 +55,15 @@ export function publicAppOrigin(): string | null {
 }
 
 type DeliverySender = (notification: NotificationRow, body: string, key: string) => Promise<void>;
-async function defaultSender(notification: NotificationRow, body: string, key: string) {
-  if (config.emailProvider === "brevo") {
-    const { sendBrevoMail } = await import("../channels/brevoEmail");
-    await sendBrevoMail(notification.toAddress, notification.subject, body, undefined, key);
-  } else {
-    const { sendGraphMail } = await import("./notifier");
-    await sendGraphMail(notification.toAddress, notification.subject, body);
-  }
+async function defaultSender(notification: NotificationRow, body: string) {
+  const { sendGraphMail } = await import("./notifier");
+  await sendGraphMail(notification.toAddress, notification.subject, body);
 }
 
-/** Leased, bounded, at-least-once delivery. A timeout after provider acceptance may duplicate mail. */
+/**
+ * Leased, bounded, at-least-once delivery. Graph sendMail takes no idempotency
+ * key, so a timeout after Graph accepts a message may duplicate mail.
+ */
 export async function drainWorkflowOutbox(store: DataStore, deadline = Date.now() + 20_000, sender?: DeliverySender) {
   if (!sender && (!outboundEmailConfigured() || !publicAppOrigin())) return { sent: 0, failed: 0, configured: false };
   let sent = 0, failed = 0;

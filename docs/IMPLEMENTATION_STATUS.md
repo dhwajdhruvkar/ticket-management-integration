@@ -15,7 +15,7 @@ checks covered fresh-tenant isolation, human review, concurrent pickup, atomic
 resolution, one-use acknowledgement, attribution, approval holds, nullable JSON,
 concurrent audit, transaction rollback and lease races.
 
-The release intentionally does not configure Brevo, Teams credentials or an
+The release intentionally does not configure email, Teams credentials or an
 external scheduler account. On Vercel, enable the authenticated minute trigger
 before opting in an organization; outbound email requires its provider setup.
 Next.js and affected transitive/development dependencies were security-patched.

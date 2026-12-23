@@ -22,7 +22,7 @@ Return-to-SD restarts the pickup clock and shows a return count · "Who" = all a
 no Azure → database-backed attachments capped at 4 MB · Entra/SSO directory sync postponed (not planned in this set).
 
 ## Operational activation still required (no code)
-External minute scheduler with `CRON_SECRET`, Brevo sender, bucket/manager/RM configuration, `ATTACHMENT_STORAGE=database` after Phase E1's migration is applied
+External minute scheduler with `CRON_SECRET`, Microsoft Graph mailbox settings, bucket/manager/RM configuration, `ATTACHMENT_STORAGE=database` after Phase E1's migration is applied
 (isolated Neon branch first, then production, then deploy). See `docs/SERVICE_DESK_WORKFLOW.md`.
 
 ## Notes

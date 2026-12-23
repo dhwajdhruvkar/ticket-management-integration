@@ -195,6 +195,19 @@ function validateAttachmentStorage(env, errors) {
   }
 }
 
+// Mirrors resolveEmailProvider() in src/server/config.ts so a bad value is reported before the build.
+function validateEmail(env, errors) {
+  const provider = value(env, "EMAIL_PROVIDER").toLowerCase();
+  if (!provider || provider === "none") return;
+  if (provider !== "graph") {
+    errors.push("EMAIL_PROVIDER must be 'graph' or 'none'.");
+    return;
+  }
+  for (const name of ["MS_GRAPH_TENANT_ID", "MS_GRAPH_CLIENT_ID", "MS_GRAPH_CLIENT_SECRET", "SUPPORT_MAILBOX"]) {
+    if (!value(env, name) || isPlaceholder(value(env, name))) errors.push(`${name} is required when EMAIL_PROVIDER=graph.`);
+  }
+}
+
 function validateProductionEnvironmentEnv(env) {
   const errors = [...validateProductionSecurityEnv(env).errors];
 
@@ -230,6 +243,7 @@ function validateProductionEnvironmentEnv(env) {
   validateLocalAccountAuth(env, errors);
   validateAzureStorage(env, errors);
   validateAttachmentStorage(env, errors);
+  validateEmail(env, errors);
 
   return { ok: errors.length === 0, errors };
 }

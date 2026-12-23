@@ -41,6 +41,61 @@ Open the local URL printed by Next.js. See [`.env.example`](.env.example) for lo
 
 For a deployment, follow [`.env.production.example`](.env.production.example) and run `npm run environment:check`. Production mode requires `DEMO_MODE=false`, PostgreSQL and the required authentication settings. The hosted showcase uses explicitly allowed demo identities; Microsoft Entra ID, Azure storage and messaging providers require separate configuration. See the implementation notes for deployment details and current limitations.
 
+## Email and Microsoft sign-in
+
+Sign-in and mail are configured separately, and either can be used without the
+other. Use separate Entra app registrations for them.
+
+### Microsoft Entra SSO
+
+Register a web app with the redirect URI
+`<app URL>/api/auth/callback/microsoft-entra-id`, then set `AUTH_SECRET`,
+`AUTH_MICROSOFT_ENTRA_ID_ID`, `AUTH_MICROSOFT_ENTRA_ID_SECRET` and
+`AUTH_MICROSOFT_ENTRA_ID_ISSUER`
+(`https://login.microsoftonline.com/<tenant-id>/v2.0`).
+
+### Microsoft Graph email
+
+```dotenv
+EMAIL_PROVIDER=graph        # graph | none
+MS_GRAPH_TENANT_ID=
+MS_GRAPH_CLIENT_ID=
+MS_GRAPH_CLIENT_SECRET=
+SUPPORT_MAILBOX=
+```
+
+1. Use a dedicated support mailbox. The poller reads its unread inbox mail and
+   marks every message it handles as read, so people should not work in it.
+2. Register an app with a client secret and the **application** permissions
+   `Mail.ReadWrite` and `Mail.Send`; an administrator must grant consent.
+3. Restrict the app to the support mailbox in Exchange Online (RBAC for
+   Applications, or an application access policy). Unrestricted, these
+   permissions cover every mailbox in the tenant. With RBAC for Applications,
+   grant the permissions there instead of as tenant-wide Entra consent, which
+   it does not narrow.
+4. Set the variables above. `EMAIL_PROVIDER=none` disables external mail
+   (notices stay in the in-app feed). Unset picks `graph` only when all four
+   Graph values are present; any other value, or `graph` with a value missing,
+   stops startup with an error.
+
+Flow: unread mail → dedupe → loop and spam guards → thread match → new ticket
+or reply on the existing one → attachments → SLA, routing and automations →
+notification through `sendMail`. One mailbox serves the first organization
+only; there is no per-organization mailbox routing.
+
+**Scheduler requirement.** Inbound mail is polled by the in-process scheduler
+(`SCHEDULER_INTERVAL_MS`, default 5 minutes), which needs a long-running
+process such as `npm start` or the Docker image. Serverless hosts, including
+Vercel, do not guarantee that timer, and `POST /api/jobs/workflow` does not
+poll the mailbox. Graph change-notification webhooks are a possible future
+improvement and are not implemented.
+
+**Testing.** `npx vitest run tests/graphEmail.test.ts` exercises the flow
+against a mocked Graph. A configured deployment is not proof of connectivity:
+`features.graph` in `/api/v1/health` only means credentials are present. To
+check for real, send one message to the support mailbox, confirm the ticket and
+the acknowledgement, and look for `pollMailbox` failures in the logs.
+
 ## How intake works (ITIL-aligned)
 
 ```
@@ -164,21 +219,19 @@ under `/api/v1`: `tickets`, `tickets/:id`
 `catalog`, `metrics`, `reports` (+`/trends`), `audit`, `me`, `users`,
 `api-keys`, `notifications`, `events` (SSE live stream), `attachments/:id`,
 `intake` (portal/API/Teams/monitoring alerts). Provider webhooks live at
-`/api/webhooks/{generic,zendesk,freshdesk,slack,brevo}` and feed the same
+`/api/webhooks/{generic,zendesk,freshdesk,slack}` and feed the same
 intake pipeline; the generic/Zendesk/Freshdesk webhooks are HMAC-signed
 (`x-webhook-signature` over `"<timestamp>.<rawBody>"` with `WEBHOOK_SECRET`),
-Slack uses its native v0 signing scheme (`SLACK_SIGNING_SECRET`), and Brevo
-Inbound Parsing uses a shared token (`BREVO_INBOUND_SECRET`).
+and Slack uses its native v0 signing scheme (`SLACK_SIGNING_SECRET`). Email does
+not arrive by webhook; see [Email and Microsoft sign-in](#email-and-microsoft-sign-in).
 
 ## Enterprise service-desk capabilities
 
-- **Email**: pluggable provider (`EMAIL_PROVIDER` = Microsoft Graph poll or
-  **Brevo** Inbound Parsing webhook + transactional send; one switch flips both
-  directions, auto-detected from configured credentials). Ingestion handles
-  full HTML body, attachments, dedupe by `internetMessageId`, auto-reply/loop
-  guards, and per-sender spam limits, with **thread recognition** — replies
-  match by `[REF]` subject token, `In-Reply-To`/`References`, or conversation id
-  and append to the ticket.
+- **Email**: Microsoft Graph only (mailbox polling + `sendMail`), or disabled.
+  Ingestion handles full HTML body, attachments, dedupe by `internetMessageId`,
+  auto-reply/loop guards, and per-sender spam limits, with **thread
+  recognition** — replies match by `[REF]` subject token,
+  `In-Reply-To`/`References`, or conversation id and append to the ticket.
 - **Attachments**: upload/download APIs + UI, MIME allow-list, size caps,
   executable blocklist, forced `Content-Disposition: attachment`; local-disk
   storage by default, Azure Blob (SharedKey REST) when

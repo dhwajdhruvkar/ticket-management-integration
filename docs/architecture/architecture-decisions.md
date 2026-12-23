@@ -37,12 +37,12 @@ The repository already holds one formal record, [`docs/decisions/0001-service-de
 | # | Decision | Why it is inferred | Confidence |
 |---|---|---|---|
 | I1 | **All UI data comes from `/api/v1` via client fetches**, with no Server Component data loading and no Server Actions | No `"use server"`, no data access in server pages, every page calls `apiGet`. One API then serves both the UI and external integrators and keeps one authorization path. | High |
-| I2 | **No framework caching** | `force-dynamic` on 77 route files and `cache: "no-store"` on client fetches; data is tenant- and role-specific. | High |
+| I2 | **No framework caching** | `force-dynamic` on 76 route files and `cache: "no-store"` on client fetches; data is tenant- and role-specific. | High |
 | I3 | **Own REST envelope and RBAC matrix** rather than tRPC, GraphQL or a policy library | Consistent `{ ok, data }` and a 91-line `rbac.ts`; consistent with a small team and an external REST contract. | Medium |
 | I4 | **Vercel serverless plus Neon** is the production target | `vercel.json`, the Vercel URL in `README.md`, the Neon-only environment check, Neon comments in code. The Docker path exists as an alternative. | High for Neon, medium for Vercel |
 | I5 | **In-process vector search** is the working design and pgvector is aspirational | `vectorSearch.ts` comment calls the in-process path "the portable fallback", but no code queries the column. The SQL file may be a prepared step. | Medium |
 | I6 | **Workflow state in JSON columns** on `Ticket` (`workflow`, `workflowVersion`) rather than a child table | Matches C13 and keeps `updateIf` on one row. | High |
-| I7 | **Lazy `import()` to break cycles** between services | Nine of the ten `await import()` calls in `src/server` sit exactly on the edges that would otherwise form a cycle; the comments do not say so. | High |
+| I7 | **Lazy `import()` to break cycles** between services | Six of the seven `await import()` calls in `src/server` sit exactly on the edges that would otherwise form a cycle; the comments do not say so. | High |
 | I8 | **Shared `src/shared/*` for code both sides use** (RBAC role helpers, workflow types, priority, attachment limits) | The folder holds only code imported from client and server. | High |
 | I9 | **A tenant per organization, one database** | `tenantId` on 24 of 34 models, unique `(tenantId, …)` indexes, cascade delete from `Tenant`. | High |
 | I10 | **`proxy.ts` is a coarse gate; real authentication happens in route context** | Its comments say full key validation happens in `context.ts` (Node). | High |
@@ -55,7 +55,7 @@ Each is written as a short, independent draft. Priorities link to [risks-and-rec
 
 - **Status:** Proposed. **Addresses:** [V3](risks-and-recommendations.md#v3-inbound-channels-have-no-tenant-routing).
 - **Context.** Webhooks, email, Slack and Teams resolve the tenant as "the first tenant" (`context.ts`, `data/index.ts`). Multi-tenant deployments cannot separate inbound traffic, and "first" depends on store order.
-- **Decision (proposed).** Resolve the tenant from the channel's own identity: a per-tenant webhook secret or path token, the destination mailbox address (Graph and Brevo), the Slack team id, the Teams tenant id. Reject traffic that matches no tenant. Fall back to the single tenant only when exactly one exists.
+- **Decision (proposed).** Resolve the tenant from the channel's own identity: a per-tenant webhook secret or path token, the destination mailbox address (Graph), the Slack team id, the Teams tenant id. Reject traffic that matches no tenant. Fall back to the single tenant only when exactly one exists.
 - **Consequences.** A schema addition (channel bindings), an admin screen, and a migration for existing single-tenant setups. Removes a data-misrouting risk. Cost: moderate.
 - **Alternatives.** Document single-tenant-only channels as a limitation, cheapest, acceptable while one organization uses channels.
 

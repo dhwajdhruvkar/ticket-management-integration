@@ -2,6 +2,8 @@
 
 Reverse-engineered from the repository at commit [`c0d86aa`](https://github.com/dhwajdhruvkar/ticket-management-integration/tree/c0d86aa14de4f19dac02a307b38c767dd417684c) (branch `claude/nextjs-arch-lens-mapping-5913fb`, clean worktree). Nothing in application code, dependencies or configuration was changed; this folder is the only addition.
 
+The email integration changed after that revision: Microsoft Graph is now the only external email provider (`EMAIL_PROVIDER` is `graph` or `none`), inbound mail is polled, and there is no email webhook. The affected statements were updated in place; this was not a fresh re-analysis.
+
 **Labels used throughout**
 
 | Label | Meaning |
@@ -58,7 +60,7 @@ Full detail, evidence and ranking are in [risks-and-recommendations.md](risks-an
 1. Sentry error reporting never runs: the logger calls `globalThis.__sentryCapture`, which nothing sets (`src/server/observability/logger.ts:102`).
 2. The legacy scheduler has no trigger on serverless hosting, and the workflow sweep endpoint has no caller in the repository (`vercel.json` defines no crons; `src/server/jobs/scheduler.ts:279`). The docs name an external cron-job.org schedule and record that it was not configured at the last release (`docs/SERVICE_DESK_WORKFLOW.md:108`, `docs/IMPLEMENTATION_STATUS.md`), so whether it runs is unknown. The first half is an inference; the second is verified.
 3. Inbound webhooks, email and chat all land in the first tenant in the list: `currentTenantId()` and `defaultTenantId()` fall back to `tenants[0]` (`src/server/context.ts`, `src/server/data/index.ts`).
-4. A 16-file runtime import cycle exists, hidden by lazy `import()` calls (found by script; no cycle in static imports).
+4. A runtime import cycle (16 files at the analysed revision, 12 since the email change) is hidden by lazy `import()` calls (found by script).
 5. `databaseBlob.ts` reaches the Prisma client directly, bypassing the DataStore port the rest of the code honours (confirmed by Arch-lens `enforce`).
 6. The pgvector index is provisioned but never queried; search ranks every article in process.
 7. The hand-written OpenAPI document omits five route files; `/api/v1/health` reports version `2.0.0` while `package.json` says `1.0.0`; the README names `middleware.ts` but the file is `src/proxy.ts`.
@@ -111,7 +113,7 @@ Step by step, with the files that do the work:
 9. **Response.** The route returns `{ ok: true, data }` with status 201. Errors use `{ ok: false, error }`.
 10. **After the response.** `mutateTicket` and the Notifier publish `ticket.updated` and `notification` events on the in-process bus; `/api/v1/events` pushes them to open SSE connections. Queued emails and callbacks are sent later by the schedulers, not in the request.
 
-**Persistence touched:** PostgreSQL (or the memory store) for tickets, events, outbox rows, audit blocks, notifications, resolutions and citations. **External services touched, only when configured:** an LLM provider for classification and triage; Microsoft Graph, Brevo, Slack or Teams for notifications. Nothing outside the process is required for a ticket to be created.
+**Persistence touched:** PostgreSQL (or the memory store) for tickets, events, outbox rows, audit blocks, notifications, resolutions and citations. **External services touched, only when configured:** an LLM provider for classification and triage; Microsoft Graph, Slack or Teams for notifications. Nothing outside the process is required for a ticket to be created.
 
 For a read such as `GET /api/v1/tickets/:id` the path is shorter: proxy, route, `requirePermission`, `loadTicket` (tenant-scoped read that answers 404 across tenants), `getTicketView`, JSON. Webhooks skip the proxy's API gate and authenticate themselves ([security-architecture.md](security-architecture.md#inbound-webhooks)).
 

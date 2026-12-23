@@ -59,11 +59,7 @@ export async function notify(input: NotifyInput): Promise<NotificationRow> {
       const prefs = await recipientPreferences(input.tenantId, input.to);
       if (prefs?.emailNotifications === false) {
         logger.debug("email suppressed by user preference", { to: input.to });
-      } else if (config.emailProvider === "brevo" && config.features.brevoOutbound) {
-        const { sendBrevoMail } = await import("../channels/brevoEmail");
-        await sendBrevoMail(input.to, input.subject, input.body, input.attachments);
-        sent = true;
-      } else if (config.emailProvider === "graph" && config.features.graph) {
+      } else if (config.emailProvider === "graph") {
         await sendGraphMail(input.to, input.subject, input.body, input.attachments);
         sent = true;
       }
@@ -114,12 +110,7 @@ export async function sendSensitiveEmail(
   body: string
 ): Promise<boolean> {
   try {
-    if (config.emailProvider === "brevo" && config.features.brevoOutbound) {
-      const { sendBrevoMail } = await import("../channels/brevoEmail");
-      await sendBrevoMail(to, subject, body);
-      return true;
-    }
-    if (config.emailProvider === "graph" && config.features.graph) {
+    if (config.emailProvider === "graph") {
       await sendGraphMail(to, subject, body);
       return true;
     }
@@ -132,17 +123,13 @@ export async function sendSensitiveEmail(
   return false;
 }
 
-async function graphToken(): Promise<string> {
-  return getGraphToken(config.graph);
-}
-
 export async function sendGraphMail(
   to: string,
   subject: string,
   body: string,
   attachments?: EmailAttachment[]
 ): Promise<void> {
-  const token = await graphToken();
+  const token = await getGraphToken(config.graph);
   const from = config.graph.mailbox;
   const message: Record<string, unknown> = {
     subject,

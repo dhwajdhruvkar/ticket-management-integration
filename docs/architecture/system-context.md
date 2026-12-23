@@ -14,7 +14,6 @@ flowchart LR
         M[Monitoring alert source<br/>via /api/v1/intake]
     end
     subgraph Chat_and_mail[Chat and mail providers - optional]
-        BR[Brevo]
         GR[Microsoft Graph mailbox]
         SL[Slack]
         TM[Microsoft Teams]
@@ -26,8 +25,6 @@ flowchart LR
     NS -->|signed callbacks| I
     W -->|HMAC-signed JSON| NS
     M -->|HTTPS, key or session| NS
-    BR -->|inbound mail push| NS
-    NS -->|transactional mail| BR
     GR <-->|poll, send, mark read| NS
     SL -->|events, slash command| NS
     NS -->|incoming webhook| SL
@@ -62,7 +59,6 @@ Every external capability is optional and switched on by configuration (`src/ser
 | PostgreSQL | System of record (34 models) | Prisma over `DATABASE_URL` (+ `DIRECT_URL`) | Memory store with `.data/store.json` (demo, tests) | `src/server/data/index.ts`, `prisma/schema.prisma` |
 | Microsoft Entra ID | Browser SSO | OIDC; `AUTH_MICROSOFT_ENTRA_ID_*` | Demo, public-demo or organization password sign-in, or API-key-only | `src/auth.ts`, `config.resolveAuthMode` |
 | Microsoft Graph (mail) | Poll a support mailbox; send mail | OAuth client-credentials to `login.microsoftonline.com`, then Graph v1.0; `MS_GRAPH_*`, `SUPPORT_MAILBOX` | No inbound polling; mail recorded in-app only | `src/server/channels/graphEmail.ts`, `src/server/notify/notifier.ts` |
-| Brevo | Inbound parsing (push) and transactional mail | Webhook with shared secret; API key for sending | Same as above | `src/server/channels/brevoEmail.ts`, `src/app/api/webhooks/brevo/route.ts` |
 | Slack | Inbound events and slash command; outbound incoming webhook | Slack v0 signing secret; `SLACK_WEBHOOK_URL` | Channel disabled | `src/server/channels/slack.ts` |
 | Microsoft Teams | Bot activity in; notification webhook out; optional presence for dispatch | Authenticated `/api/v1/intake`; `TEAMS_WEBHOOK_URL`; `TEAMS_PRESENCE_CONNECTIONS` | Channel disabled | `src/server/channels/teams.ts`, `src/server/integrations/teamsPresence.ts` |
 | Azure OpenAI, Gemini, Groq | Classification, summaries, grounded answers, embeddings | HTTPS with provider key, order set by `LLM_PROVIDER` then Azure, Gemini, Groq | Offline rules-based classifier, template answer and hashed embeddings | `src/server/ai/llm.ts`, `embeddings.ts`, `aiService.ts` |
@@ -85,5 +81,5 @@ Every external capability is optional and switched on by configuration (`src/ser
 ## Context-level concerns
 
 - **One tenant for non-request channels.** Webhooks, email, Slack and Teams carry no tenant. They resolve it with `currentTenantId()` or `defaultTenantId()`, which fall back to the first tenant returned by `store.tenants.list()`. Multiple tenants cannot receive inbound channel traffic separately. **Existing**, see [risks](risks-and-recommendations.md#v3-inbound-channels-have-no-tenant-routing).
-- **Email provider is exclusive.** `EMAIL_PROVIDER` selects Brevo, Graph or none, and flips inbound between push and poll. Using both at once is not supported (`config.emailProvider`).
+- **One email provider.** `EMAIL_PROVIDER` selects `graph` or `none` (`config.emailProvider`). Inbound mail is pull-only: the in-process scheduler polls `SUPPORT_MAILBOX`. There are no Graph change-notification webhooks, and `POST /api/jobs/workflow` drains the outbound workflow outbox but does not poll the mailbox.
 - **Data egress to LLMs** is enabled automatically when a provider key is present; there is no per-tenant switch (`autoResolve` only controls triage actions, not classification).

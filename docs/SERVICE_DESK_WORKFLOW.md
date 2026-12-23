@@ -78,30 +78,22 @@ An occupied bucket cannot simply be removed from configuration.
 Core portal, buckets, in-app availability and rules-based priority need no new
 paid service. Deploying code does not create provider accounts or send mail.
 
-### Brevo outbound email
+### Microsoft Graph email
 
-Create a Brevo account, verify your sender/domain, then add these production
-secrets in Vercel and redeploy:
-
-```dotenv
-EMAIL_PROVIDER=brevo
-BREVO_API_KEY=<provider-secret>
-BREVO_SENDER=<verified-sender-email>
-APP_BASE_URL=https://netlink-support.vercel.app
-```
+Follow [Email and Microsoft sign-in](../README.md#email-and-microsoft-sign-in),
+add the variables as production secrets together with `APP_BASE_URL`, and
+redeploy.
 
 Keep the existing strong `AUTH_SECRET`; changing it invalidates sessions and
 outstanding confirmation links. Never paste production secrets into source,
-screenshots, issue reports or the guide. Brevo's free tier currently allows
-300 emails/day; check [current limits](https://help.brevo.com/hc/en-us/articles/208589409-About-Brevo-s-pricing-plans).
-Each recipient, escalation and retry can consume provider quota. Outbound setup
-does not configure per-organization inbound mailboxes or domain routing.
+screenshots, issue reports or the guide. Each recipient, escalation and retry
+counts against the mailbox's Exchange Online sending limits.
 
-Delivery is **at least once**, with database deduplication/fenced leases and a
-provider idempotency key. A provider success followed by a process failure can
-still duplicate mail outside the provider's idempotency window. Do not claim
+Delivery is **at least once**, with database deduplication and fenced leases.
+Graph `sendMail` takes no idempotency key, so a message Graph accepted just
+before a timeout or process failure is sent again on retry. Do not claim
 exactly-once email delivery. Pending mail remains queued when email is disabled;
-review old pending notices before enabling a provider on an established tenant.
+review old pending notices before enabling email on an established tenant.
 
 ### Minute monitoring on Vercel
 
@@ -123,7 +115,7 @@ Vercel does not guarantee in-process timers. Configure an external scheduler:
 request options. Its account is external; the app does not create this schedule.
 Long-running local development runs this sweep every minute. Legacy digest and
 mail-poll timers remain a separate mechanism; this endpoint does not replace
-every legacy background job.
+every legacy background job. In particular it does not poll the support mailbox.
 
 ### Optional Microsoft Teams presence
 

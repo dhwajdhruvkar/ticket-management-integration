@@ -13,7 +13,7 @@
 // =============================================================================
 
 export type DataDriver = "memory" | "prisma";
-export type EmailProvider = "graph" | "brevo" | "none";
+export type EmailProvider = "graph" | "none";
 export type AuthMode =
   | "demo"
   | "public-demo"
@@ -143,31 +143,26 @@ const slack = {
   webhookUrl: val("SLACK_WEBHOOK_URL"),
 };
 
-// Brevo (transactional email + inbound parsing) as an alternative to MS Graph.
-// Inbound is push (Brevo POSTs parsed mail to /api/webhooks/brevo); outbound
-// uses the transactional API. Attachment download needs the API key.
-const brevo = {
-  apiKey: val("BREVO_API_KEY"),
-  inboundSecret: val("BREVO_INBOUND_SECRET"),
-  sender: val("BREVO_SENDER") ?? val("SUPPORT_MAILBOX"),
-};
-
-// Email provider selection. EMAIL_PROVIDER = graph | brevo | none forces a
-// provider; auto/unset prefers Brevo when its API key is present, else Graph
-// when Graph is configured, else none. Flips BOTH ingestion (scheduler poll vs
-// Brevo webhook) and outbound (sendGraphMail vs sendBrevoMail) so they stay
-// symmetric.
+// Email provider selection. Microsoft Graph is the only external provider and
+// covers both directions: mailbox polling (scheduler) and sendMail.
+// EMAIL_PROVIDER = graph | none; unset picks graph only when its credentials and
+// SUPPORT_MAILBOX are all present. Anything else fails startup rather than
+// silently selecting a provider. This proves configuration, not connectivity.
 const graphConfigured = allSet("MS_GRAPH_TENANT_ID", "MS_GRAPH_CLIENT_ID", "MS_GRAPH_CLIENT_SECRET");
-const brevoConfigured = !!brevo.apiKey;
-const envProvider = val("EMAIL_PROVIDER");
-const emailProvider: EmailProvider =
-  envProvider === "graph" || envProvider === "brevo" || envProvider === "none"
-    ? envProvider
-    : brevoConfigured
-    ? "brevo"
-    : graphConfigured
-    ? "graph"
-    : "none";
+
+function resolveEmailProvider(): EmailProvider {
+  const requested = val("EMAIL_PROVIDER")?.toLowerCase();
+  const missing = ["MS_GRAPH_TENANT_ID", "MS_GRAPH_CLIENT_ID", "MS_GRAPH_CLIENT_SECRET", "SUPPORT_MAILBOX"].filter(
+    (name) => !val(name)
+  );
+  if (requested === undefined) return missing.length === 0 ? "graph" : "none";
+  if (requested === "none") return "none";
+  if (requested !== "graph") throw new Error("EMAIL_PROVIDER must be 'graph' or 'none'.");
+  if (missing.length > 0) throw new Error(`EMAIL_PROVIDER=graph requires ${missing.join(", ")}.`);
+  return "graph";
+}
+
+const emailProvider = resolveEmailProvider();
 
 export const config = {
   dataDriver,
@@ -183,8 +178,7 @@ export const config = {
   localAccountAuth,
   webhookSecrets,
   slack,
-  brevo,
-  /** Active email provider for ingestion + outbound (graph | brevo | none). */
+  /** Active email provider for ingestion + outbound (graph | none). */
   emailProvider,
   /** Max upload size for ticket attachments (bytes). */
   attachmentMaxBytes,
@@ -209,7 +203,5 @@ export const config = {
     screenshotAnalysis: false,
     slackInbound: !!slack.signingSecret,
     slackOutbound: !!slack.webhookUrl,
-    brevoInbound: brevoConfigured,
-    brevoOutbound: brevoConfigured,
   },
 } as const;

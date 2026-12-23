@@ -5446,9 +5446,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Not shown here</h3>
         </div>
         <ul>
-          <li>The Notifier and mail providers, Brevo, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job</li>
+          <li>The Notifier and mail providers, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job</li>
           <li>They have their own diagrams</li>
-          <li>Connected but out of scope: Auth.js sessions, Brevo, Slack, Microsoft Teams, Context and guards, API key service</li>
+          <li>Connected but out of scope: Auth.js sessions, Slack, Microsoft Teams, Context and guards, API key service</li>
         </ul>
       </div>
 
@@ -13892,7 +13892,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <p>The first stop for API calls is the Edge proxy, which only checks that some credential is present and applies a coarse rate limit. It does not decide who you are. Webhooks skip the proxy's API check and verify their own signature.</p>
         <p>Both routes then reach the intake service: the REST API calls it when a ticket is filed, and the webhook routes call it with a payload normalised to the same shape. That single pipeline is why a ticket from a form, an email and a script behave identically afterwards.</p>
         <p>Everything the services read or write goes through the DataStore port. In production that is the Prisma adapter and PostgreSQL; with no database configured it is a memory adapter instead (see the deployment diagram). The REST API also reads the store directly in some routes.</p>
-        <p>Finally the Notifier records in-app notifications and, when a provider is configured, sends email, here shown through Microsoft Graph. Brevo is the alternative provider.</p>
+        <p>Finally the Notifier records in-app notifications and, when a provider is configured, sends email, here shown through Microsoft Graph.</p>
       </div>
     </div>
     <aside class="archlens-terms">

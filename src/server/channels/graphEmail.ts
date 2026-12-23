@@ -37,8 +37,14 @@ interface GraphAttachment {
   isInline?: boolean;
 }
 
-async function token(): Promise<string> {
-  return getGraphToken(config.graph);
+/** Bounded like the other Graph calls so a stalled request cannot hold the job lock. */
+function graphFetch(url: string, accessToken: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(url, {
+    ...init,
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(10_000),
+    redirect: "error",
+  });
 }
 
 function header(m: GraphMessage, name: string): string | null {
@@ -53,11 +59,11 @@ async function fetchAttachments(
   mailbox: string,
   messageId: string
 ): Promise<InboundAttachment[]> {
-  const res = await fetch(
+  const res = await graphFetch(
     `https://graph.microsoft.com/v1.0/users/${mailbox}/messages/${messageId}/attachments`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
+    accessToken
   );
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(`Graph list attachments ${res.status}`);
   const json = (await res.json()) as { value?: GraphAttachment[] };
   return (json.value ?? [])
     .filter(
@@ -78,12 +84,12 @@ const SELECT_FIELDS =
 
 export async function pollMailbox(): Promise<number> {
   if (!config.features.graph || !config.graph.mailbox) return 0;
-  const accessToken = await token();
+  const accessToken = await getGraphToken(config.graph);
   const mailbox = encodeURIComponent(config.graph.mailbox);
-  const res = await fetch(
+  const res = await graphFetch(
     `https://graph.microsoft.com/v1.0/users/${mailbox}/mailFolders/inbox/messages` +
       `?$filter=isRead eq false&$top=25&$select=${SELECT_FIELDS}`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
+    accessToken
   );
   if (!res.ok) throw new Error(`Graph list messages ${res.status}`);
   const json = (await res.json()) as { value?: GraphMessage[] };
@@ -93,7 +99,14 @@ export async function pollMailbox(): Promise<number> {
   let processed = 0;
   for (const m of messages) {
     const attachments = m.hasAttachments
-      ? await fetchAttachments(accessToken, mailbox, m.id).catch(() => [])
+      ? await fetchAttachments(accessToken, mailbox, m.id).catch((error: unknown) => {
+          // The message is still ingested; the log is the record that files are missing.
+          logger.warn("email attachments could not be fetched", {
+            providerId: m.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return [];
+        })
       : [];
 
     const isHtml = (m.body?.contentType ?? "").toLowerCase() === "html";
@@ -117,11 +130,12 @@ export async function pollMailbox(): Promise<number> {
     );
 
     // Mark read regardless of outcome so skipped mail is never reprocessed.
-    await fetch(`https://graph.microsoft.com/v1.0/users/${mailbox}/messages/${m.id}`, {
+    const marked = await graphFetch(`https://graph.microsoft.com/v1.0/users/${mailbox}/messages/${m.id}`, accessToken, {
       method: "PATCH",
-      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({ isRead: true }),
-    }).catch(() => undefined);
+    }).catch(() => null);
+    // Still unread means it is fetched again next poll; the dedupe ledger skips it.
+    if (!marked?.ok) logger.warn("email could not be marked read", { providerId: m.id, status: marked?.status });
 
     if (result.status === "processed") processed++;
     else logger.info("email skipped", { status: result.status, reason: result.reason });

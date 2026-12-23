@@ -30,7 +30,6 @@ const ALLOWED: Record<string, Guard> = {
   "account/ticket-confirmation/route.ts": { reason: "public: single-use confirmation token + shared rate limit", all: [/token: z\.string\(\)\.min\(32\)/, /sharedActionLimit\(/] },
   "v1/health/route.ts": { reason: "public liveness/capability probe (no tenant data)", all: [/service: "netlink-support"/] },
   "webhooks/slack/route.ts": { reason: "Slack signing secret", all: [/verifySlackRequest\(/] },
-  "webhooks/brevo/route.ts": { reason: "shared secret, constant-time compare", all: [/authorized\(/, /timingSafeEqual/] },
   "webhooks/freshdesk/route.ts": WEBHOOK_SIGNATURE,
   "webhooks/generic/route.ts": WEBHOOK_SIGNATURE,
   "webhooks/zendesk/route.ts": WEBHOOK_SIGNATURE,

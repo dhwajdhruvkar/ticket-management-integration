@@ -16,7 +16,7 @@
           "channels",
           "intake"
         ],
-        "note": "Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Brevo pushes parsed mail and Slack posts signed events to the same route…"
+        "note": "Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Slack posts signed events to the same route…"
       },
       {
         "id": "nextapp",
@@ -46,20 +46,6 @@
         62
       ],
       "sublabel": "Zendesk, Freshdesk, scripts"
-    },
-    {
-      "id": "brevo",
-      "type": "external",
-      "label": "Brevo",
-      "pos": [
-        60,
-        174
-      ],
-      "size": [
-        150,
-        62
-      ],
-      "sublabel": "email in and out"
     },
     {
       "id": "slackx",
@@ -248,16 +234,6 @@
       ]
     },
     {
-      "id": "brevo--webhooks",
-      "from": "brevo",
-      "to": "webhooks",
-      "label": "inbound mail push · HTTPS",
-      "labelAt": [
-        218,
-        249
-      ]
-    },
-    {
       "id": "slackx--webhooks",
       "from": "slackx",
       "to": "webhooks",
@@ -311,7 +287,7 @@
       "id": "webhooks--channels",
       "from": "webhooks",
       "to": "channels",
-      "label": "Slack, Brevo",
+      "label": "Slack events",
       "labelAt": [
         785,
         443
@@ -345,7 +321,7 @@
       "title": "The short answer",
       "items": [
         "Zendesk, Freshdesk and scripts post signed JSON to webhook routes",
-        "Brevo pushes parsed mail and Slack posts signed events to the same route family",
+        "Slack posts signed events to the same route family",
         "Graph mail is polled by the scheduler"
       ]
     },
@@ -361,7 +337,6 @@
       "dot": "orange",
       "title": "Risks",
       "items": [
-        "The Brevo inbound secret is compared with === and may travel in the query string: Brevo cannot sign requests, so a shared secret is the fallback, but the comparison is not constant-time and URLs are commonly logged; other webhook routes use timingSafeEqual",
         "Demo mode is the default and only switches off when Entra ID is configured or DEMO_MODE=false is set: a deployment that sets neither keeps header impersonation (x-actor, x-tenant), passwordless sign-in and open webhooks; the production environment check exists to catch this"
       ]
     }

@@ -11,7 +11,7 @@
       {
         "kind": "code",
         "ref": "src/, prisma/, next.config.mjs, vercel.json, Dockerfile, docker-compose.yml, .github/workflows/ci.yml",
-        "note": "Read directly at the pinned revision; every component below cites the files it was read from."
+        "note": "Read directly at the pinned revision; every component below cites the files it was read from. The email integration changed after that revision (Microsoft Graph is the only email provider); affected statements were updated in place without a fresh re-analysis."
       },
       {
         "kind": "document",
@@ -180,17 +180,6 @@
       "detail": "Zendesk, Freshdesk, scripts",
       "layer": "lEdge",
       "responsibility": "Other systems that push JSON events at us (Zendesk, Freshdesk, internal scripts) signed with a shared secret.",
-      "notes": [
-        "Outside the repository; the code that talks to it is cited on the relations."
-      ]
-    },
-    {
-      "id": "brevo",
-      "kind": "external-service",
-      "name": "Brevo",
-      "detail": "email in and out",
-      "layer": "lEdge",
-      "responsibility": "Optional email provider: pushes parsed inbound mail to a webhook and delivers our outbound transactional mail.",
       "notes": [
         "Outside the repository; the code that talks to it is cited on the relations."
       ]
@@ -912,18 +901,6 @@
       ]
     },
     {
-      "from": "brevo",
-      "to": "webhooks",
-      "mechanism": "https",
-      "summary": "inbound mail push",
-      "what_crosses": "Parsed email JSON plus a shared secret in ?token= or x-brevo-secret. Brevo cannot sign.",
-      "evidence": [
-        {
-          "path": "src/app/api/webhooks/brevo/route.ts"
-        }
-      ]
-    },
-    {
       "from": "slackx",
       "to": "webhooks",
       "mechanism": "https",
@@ -1223,11 +1200,11 @@
       "from": "webhooks",
       "to": "channels",
       "mechanism": "in-process call",
-      "summary": "Slack, Brevo",
-      "what_crosses": "The verified payload for Slack events or parsed Brevo mail.",
+      "summary": "Slack events",
+      "what_crosses": "The verified payload for Slack events.",
       "evidence": [
         {
-          "path": "src/app/api/webhooks/brevo/route.ts"
+          "path": "src/app/api/webhooks/slack/route.ts"
         }
       ]
     },
@@ -1693,18 +1670,6 @@
     },
     {
       "from": "notifier",
-      "to": "brevo",
-      "mechanism": "https",
-      "summary": "transactional email",
-      "what_crosses": "Recipient, subject, body and optional attachment.",
-      "evidence": [
-        {
-          "path": "src/server/channels/brevoEmail.ts"
-        }
-      ]
-    },
-    {
-      "from": "notifier",
       "to": "slackx",
       "mechanism": "https",
       "summary": "incoming webhook post",
@@ -1745,18 +1710,6 @@
       "mechanism": "in-process call",
       "summary": "Graph send path",
       "what_crosses": "The prepared message when Graph is the provider.",
-      "evidence": [
-        {
-          "path": "src/server/notify/workflowOutbox.ts"
-        }
-      ]
-    },
-    {
-      "from": "outbox",
-      "to": "brevo",
-      "mechanism": "https",
-      "summary": "send with idempotency key",
-      "what_crosses": "The prepared message and the delivery id as a key.",
       "evidence": [
         {
           "path": "src/server/notify/workflowOutbox.ts"
@@ -2131,7 +2084,7 @@
       "to": "notifier",
       "mechanism": "in-process call",
       "summary": "EMAIL_PROVIDER",
-      "what_crosses": "Brevo, Graph or none, which also flips inbound between webhook push and polling.",
+      "what_crosses": "Graph or none, which also turns mailbox polling on or off.",
       "evidence": [
         {
           "path": "src/server/config.ts"
@@ -2214,8 +2167,8 @@
       "from": "notifier",
       "to": "channels",
       "mechanism": "in-process call",
-      "summary": "provider send helpers",
-      "what_crosses": "Calls sendBrevoMail and sendSlackMessage, loaded on demand, for the chosen provider.",
+      "summary": "Slack send helper",
+      "what_crosses": "Calls sendSlackMessage, loaded on demand.",
       "evidence": [
         {
           "path": "src/server/notify/notifier.ts",
@@ -2573,20 +2526,6 @@
       ]
     },
     {
-      "id": "brevo-secret",
-      "kind": "risk",
-      "claim": "The Brevo inbound secret is compared with === and may travel in the query string",
-      "because": "Brevo cannot sign requests, so a shared secret is the fallback, but the comparison is not constant-time and URLs are commonly logged; other webhook routes use timingSafeEqual",
-      "evidence": [
-        {
-          "path": "src/app/api/webhooks/brevo/route.ts"
-        },
-        {
-          "path": "src/server/channels/webhookSecurity.ts"
-        }
-      ]
-    },
-    {
       "id": "route-direct-store",
       "kind": "risk",
       "claim": "Sixteen route files read the datastore directly instead of going through a service",
@@ -2670,8 +2609,8 @@
     {
       "id": "import-cycle",
       "kind": "risk",
-      "claim": "Sixteen server files form one runtime import cycle that exists only because of lazy import() calls",
-      "because": "a static-import analysis of src finds no cycle, but nine of the ten await import() calls in src/server (for example ticketService to automationService and approvalService to intake) close the loop; the lazy imports hide it from the bundler and from readers",
+      "claim": "Twelve server files form one runtime import cycle that exists only because of lazy import() calls",
+      "because": "a static-import analysis of src finds no cycle, but six of the seven await import() calls in src/server (for example ticketService to automationService and approvalService to intake) close the loop; the lazy imports hide it from the bundler and from readers",
       "evidence": [
         {
           "path": "src/server/services/ticketService.ts",
@@ -2961,8 +2900,8 @@
         "ui-no-data",
         "demo-default"
       ],
-      "omits": "The Notifier and mail providers, Brevo, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job. They have their own diagrams.",
-      "narrative": "Start at the left edge. A person's browser runs the React UI and calls /api/v1 with a session cookie. A customer's backend calls the same API with an nlk_ key. Zendesk, Freshdesk and scripts post signed JSON to /api/webhooks instead, because those callers cannot hold a session and need the raw body for signature checks.\n\nThe first stop for API calls is the Edge proxy, which only checks that some credential is present and applies a coarse rate limit. It does not decide who you are. Webhooks skip the proxy's API check and verify their own signature.\n\nBoth routes then reach the intake service: the REST API calls it when a ticket is filed, and the webhook routes call it with a payload normalised to the same shape. That single pipeline is why a ticket from a form, an email and a script behave identically afterwards.\n\nEverything the services read or write goes through the DataStore port. In production that is the Prisma adapter and PostgreSQL; with no database configured it is a memory adapter instead (see the deployment diagram). The REST API also reads the store directly in some routes.\n\nFinally the Notifier records in-app notifications and, when a provider is configured, sends email, here shown through Microsoft Graph. Brevo is the alternative provider."
+      "omits": "The Notifier and mail providers, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job. They have their own diagrams.",
+      "narrative": "Start at the left edge. A person's browser runs the React UI and calls /api/v1 with a session cookie. A customer's backend calls the same API with an nlk_ key. Zendesk, Freshdesk and scripts post signed JSON to /api/webhooks instead, because those callers cannot hold a session and need the raw body for signature checks.\n\nThe first stop for API calls is the Edge proxy, which only checks that some credential is present and applies a coarse rate limit. It does not decide who you are. Webhooks skip the proxy's API check and verify their own signature.\n\nBoth routes then reach the intake service: the REST API calls it when a ticket is filed, and the webhook routes call it with a payload normalised to the same shape. That single pipeline is why a ticket from a form, an email and a script behave identically afterwards.\n\nEverything the services read or write goes through the DataStore port. In production that is the Prisma adapter and PostgreSQL; with no database configured it is a memory adapter instead (see the deployment diagram). The REST API also reads the store directly in some routes.\n\nFinally the Notifier records in-app notifications and, when a provider is configured, sends email, here shown through Microsoft Graph."
     },
     {
       "id": "layering",
@@ -3095,10 +3034,9 @@
       "title": "How tickets arrive from email, chat and other tools",
       "ask": "How does a ticket from email, Slack, Teams or another help-desk reach intake, and how is each one authenticated?",
       "context": "The portal is only one way in. Email is the main one, but chat and other helpdesks also create tickets. Each channel proves who it is differently, and each ends in the same intake call. Knowing which is push and which is poll explains why some need a scheduled job.",
-      "answer": "Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Brevo pushes parsed mail and Slack posts signed events to the same route family; Graph mail is polled by the scheduler; Teams calls the authenticated /intake API. All end in intake.",
+      "answer": "Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Slack posts signed events to the same route family; Graph mail is polled by the scheduler; Teams calls the authenticated /intake API. All end in intake.",
       "involves": [
         "senders",
-        "brevo",
         "slackx",
         "teamsx",
         "webhooks",
@@ -3112,11 +3050,10 @@
         "intake"
       ],
       "facts": [
-        "brevo-secret",
         "demo-default"
       ],
       "omits": "Outbound mail and notifications (delivery diagram), and the Graph mailbox itself, which the Channel adapters poll over HTTPS.",
-      "narrative": "Four of the five inbound paths are pushes. Webhook senders (Zendesk, Freshdesk, internal scripts) post JSON with an HMAC signature; the route verifies it against the raw body and normalises the payload through a per-source adapter, then calls intake. Slack posts signed events and a slash command to its own route, verified with Slack's own signing scheme. Brevo pushes parsed email, but it cannot sign requests, so its route accepts a shared secret in the query string or a header.\n\nTeams is the odd one: its bot posts an activity object to the normal /api/v1/intake API, which means it must carry a valid session or key like any other API call. The route hands the activity to the Teams channel module.\n\nGraph mail is a pull. The Legacy scheduler calls the mailbox poll every five minutes, but only when Graph is the active email provider. The email module de-duplicates by Message-ID, writing a ledger row before processing so a crash cannot ingest twice, drops auto-replies and loops, matches reply threads to existing tickets, and otherwise creates a new ticket through intake.\n\nIn demo mode, webhooks with no configured secret are open. In production they are rejected."
+      "narrative": "Three of the four inbound paths are pushes. Webhook senders (Zendesk, Freshdesk, internal scripts) post JSON with an HMAC signature; the route verifies it against the raw body and normalises the payload through a per-source adapter, then calls intake. Slack posts signed events and a slash command to its own route, verified with Slack's own signing scheme.\n\nTeams is the odd one: its bot posts an activity object to the normal /api/v1/intake API, which means it must carry a valid session or key like any other API call. The route hands the activity to the Teams channel module.\n\nGraph mail is a pull. The Legacy scheduler calls the mailbox poll every five minutes, but only when Graph is the active email provider. The email module de-duplicates by Message-ID, writing a ledger row before processing so a crash cannot ingest twice, drops auto-replies and loops, matches reply threads to existing tickets, and otherwise creates a new ticket through intake.\n\nIn demo mode, webhooks with no configured secret are open. In production they are rejected."
     },
     {
       "id": "ai-resolution",
@@ -3378,18 +3315,17 @@
         "ssrf-guard"
       ],
       "omits": "The SSE route and the browser at the end of the stream, the Bucket workflow, which publishes to the same bus, outbox and callback queue as Ticket services; the mail and chat providers (see the integrations diagram); and the schedulers that trigger retries.",
-      "narrative": "Live updates. When a ticket changes, Ticket services and the Bucket workflow publish a ticket.updated event on an in-process EventEmitter, and the Notifier publishes a notification event. Each open /api/v1/events stream is subscribed to that bus and pushes matching events to its browser; requesters only receive events for their own tickets and notifications. This is single-node by design, so a user connected to a different instance will not see it.\n\nEmail. For workflow tickets, lifecycle and escalation emails are written as outbox rows inside the same transaction as the change and sent later by the sweep, which claims each row with a lease, sends it through Graph or Brevo and retries with exponential backoff up to 8 attempts. Delivery is at-least-once. Other notifications go straight through the Notifier, which always records an in-app row and also sends by email, Teams or Slack when configured; a provider failure is logged and the in-app record is kept.\n\nCustomer callbacks. A ticket created or updated queues a signed callback for each API key that subscribed. The callback carries an HMAC over timestamp and body, is refused if the URL resolves to a private address, does not follow redirects, and is retried by the schedulers."
+      "narrative": "Live updates. When a ticket changes, Ticket services and the Bucket workflow publish a ticket.updated event on an in-process EventEmitter, and the Notifier publishes a notification event. Each open /api/v1/events stream is subscribed to that bus and pushes matching events to its browser; requesters only receive events for their own tickets and notifications. This is single-node by design, so a user connected to a different instance will not see it.\n\nEmail. For workflow tickets, lifecycle and escalation emails are written as outbox rows inside the same transaction as the change and sent later by the sweep, which claims each row with a lease, sends it through Graph and retries with exponential backoff up to 8 attempts. Delivery is at-least-once. Other notifications go straight through the Notifier, which always records an in-app row and also sends by email, Teams or Slack when configured; a provider failure is logged and the in-app record is kept.\n\nCustomer callbacks. A ticket created or updated queues a signed callback for each API key that subscribed. The callback carries an HMAC over timestamp and body, is refused if the URL resolves to a private address, does not follow redirects, and is retried by the schedulers."
     },
     {
       "id": "integrations",
       "title": "Which outside services are optional",
       "ask": "Which external services does the system depend on, and which of them can be missing?",
       "context": "The whole app is designed to run with no outside services at all. Each integration is optional and switched on by configuration, and each has a fallback. Knowing the fallbacks matters because a hosted showcase may be running on the fallback without anyone noticing.",
-      "answer": "Entra ID, Graph, Brevo, Slack, Teams, the LLM providers and Azure Blob are all optional. Without them the app uses demo sign-in, in-app-only notifications, a hashed-embedding offline AI template, and database or local attachment storage.",
+      "answer": "Entra ID, Graph, Slack, Teams, the LLM providers and Azure Blob are all optional. Without them the app uses demo sign-in, in-app-only notifications, a hashed-embedding offline AI template, and database or local attachment storage.",
       "involves": [
         "notifier",
         "graph",
-        "brevo",
         "slackx",
         "teamsx",
         "llm",
@@ -3406,7 +3342,7 @@
         "ai-thresholds"
       ],
       "omits": "Sign-in and Entra ID, drawn in the identity diagram, and the inbound direction of each channel (see the inbound diagram).",
-      "narrative": "Sign-in. Auth.js uses Microsoft Entra ID when all three AUTH_MICROSOFT variables are present, and that also turns demo mode off. Otherwise it offers passwordless demo or allowlisted public-demo credentials, or organization password accounts if enabled.\n\nNotifications. The Notifier always records an in-app notification. It sends email only if a provider is configured: Brevo if its key is present, else Graph, else none. Slack and Teams are posted to their incoming webhooks when those URLs are set. If a send fails, it is logged and the in-app record remains.\n\nAI. The LLM gateway tries the configured provider order: Azure OpenAI, Gemini, then Groq. If none is available, or a call fails, it uses an offline template built from the retrieved articles and a hashed bag-of-words embedder, so triage still runs, but with weaker answers. Note that ticket text and article text are sent to the chosen provider.\n\nAttachments. Azure Blob is used when a connection string exists. Otherwise, with Postgres and the setting enabled, bytes go in the database (capped at 4 MB for Vercel's request limit); in demo mode local disk is used; in production without any of these, attachments are disabled."
+      "narrative": "Sign-in. Auth.js uses Microsoft Entra ID when all three AUTH_MICROSOFT variables are present, and that also turns demo mode off. Otherwise it offers passwordless demo or allowlisted public-demo credentials, or organization password accounts if enabled.\n\nNotifications. The Notifier always records an in-app notification. It sends email only when the provider is Microsoft Graph; with EMAIL_PROVIDER=none nothing is emailed. Slack and Teams are posted to their incoming webhooks when those URLs are set. If a send fails, it is logged and the in-app record remains.\n\nAI. The LLM gateway tries the configured provider order: Azure OpenAI, Gemini, then Groq. If none is available, or a call fails, it uses an offline template built from the retrieved articles and a hashed bag-of-words embedder, so triage still runs, but with weaker answers. Note that ticket text and article text are sent to the chosen provider.\n\nAttachments. Azure Blob is used when a connection string exists. Otherwise, with Postgres and the setting enabled, bytes go in the database (capped at 4 MB for Vercel's request limit); in demo mode local disk is used; in production without any of these, attachments are disabled."
     },
     {
       "id": "deployment",

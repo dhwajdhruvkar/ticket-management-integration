@@ -4,6 +4,8 @@ An internal IT and HR service desk where people raise tickets and staff route, r
 
 Analysed at [`c0d86aa`](https://github.com/dhwajdhruvkar/ticket-management-integration/tree/c0d86aa14de4f19dac02a307b38c767dd417684c).
 
+The email integration changed after that revision: Microsoft Graph is now the only external email provider (`EMAIL_PROVIDER` is `graph` or `none`), inbound mail is polled, and there is no email webhook. The affected statements were updated in place; this was not a fresh re-analysis.
+
 **Read from.** src/, prisma/, next.config.mjs, vercel.json, Dockerfile, docker-compose.yml, .github/workflows/ci.yml (code); README.md, docs/SERVICE_DESK_WORKFLOW.md (document); docs/IMPLEMENTATION_STATUS.md, docs/SERVICE_DESK_WORKFLOW.md (document).
 
 > Generated from the analysis by archlens. Edit the analysis, never this file.
@@ -33,7 +35,7 @@ People use a browser UI and customer systems call a keyed REST API; other tools 
 | **Prisma adapter** | Implements the DataStore port against PostgreSQL through Prisma, including compare-and-set updates and transactions. |
 | **PostgreSQL** | Holds every tenant's tickets, users, knowledge base, audit blocks, outbox rows and API keys in production. |
 
-**Deliberately not shown.** The Notifier and mail providers, Brevo, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job. They have their own diagrams.
+**Deliberately not shown.** The Notifier and mail providers, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job. They have their own diagrams.
 
 #### The long read
 
@@ -45,7 +47,7 @@ Both routes then reach the intake service: the REST API calls it when a ticket i
 
 Everything the services read or write goes through the DataStore port. In production that is the Prisma adapter and PostgreSQL; with no database configured it is a memory adapter instead (see the deployment diagram). The REST API also reads the store directly in some routes.
 
-Finally the Notifier records in-app notifications and, when a provider is configured, sends email, here shown through Microsoft Graph. Brevo is the alternative provider.
+Finally the Notifier records in-app notifications and, when a provider is configured, sends email, here shown through Microsoft Graph.
 
 #### Terms used here
 
@@ -194,14 +196,13 @@ Next come the policy steps, each wrapped so a failure is retried and, if it keep
 
 The portal is only one way in. Email is the main one, but chat and other helpdesks also create tickets. Each channel proves who it is differently, and each ends in the same intake call. Knowing which is push and which is poll explains why some need a scheduled job.
 
-Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Brevo pushes parsed mail and Slack posts signed events to the same route family; Graph mail is polled by the scheduler; Teams calls the authenticated /intake API. All end in intake.
+Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Slack posts signed events to the same route family; Graph mail is polled by the scheduler; Teams calls the authenticated /intake API. All end in intake.
 
-[Open the diagram](inbound.architecture.html). 9 components.
+[Open the diagram](inbound.architecture.html). 8 components.
 
 | Component | Responsibility |
 |---|---|
 | **Webhook senders** | Other systems that push JSON events at us (Zendesk, Freshdesk, internal scripts) signed with a shared secret. |
-| **Brevo** | Optional email provider: pushes parsed inbound mail to a webhook and delivers our outbound transactional mail. |
 | **Slack** | Optional chat channel: sends events and slash commands in, receives our notifications through an incoming-webhook URL. |
 | **Microsoft Teams** | Optional chat channel: a bot posts activities in, and a webhook URL receives our notifications. |
 | **Inbound webhook routes** | Verifies each sender's signature or secret against the raw body, rate-limits by IP, and normalises the payload into a ticket request. |
@@ -214,7 +215,7 @@ Zendesk, Freshdesk and scripts post signed JSON to webhook routes; Brevo pushes 
 
 #### The long read
 
-Four of the five inbound paths are pushes. Webhook senders (Zendesk, Freshdesk, internal scripts) post JSON with an HMAC signature; the route verifies it against the raw body and normalises the payload through a per-source adapter, then calls intake. Slack posts signed events and a slash command to its own route, verified with Slack's own signing scheme. Brevo pushes parsed email, but it cannot sign requests, so its route accepts a shared secret in the query string or a header.
+Three of the four inbound paths are pushes. Webhook senders (Zendesk, Freshdesk, internal scripts) post JSON with an HMAC signature; the route verifies it against the raw body and normalises the payload through a per-source adapter, then calls intake. Slack posts signed events and a slash command to its own route, verified with Slack's own signing scheme.
 
 Teams is the odd one: its bot posts an activity object to the normal /api/v1/intake API, which means it must carry a valid session or key like any other API call. The route hands the activity to the Teams channel module.
 
@@ -488,7 +489,7 @@ Live UI updates use an in-process event bus pushed over SSE and are best-effort 
 
 Live updates. When a ticket changes, Ticket services and the Bucket workflow publish a ticket.updated event on an in-process EventEmitter, and the Notifier publishes a notification event. Each open /api/v1/events stream is subscribed to that bus and pushes matching events to its browser; requesters only receive events for their own tickets and notifications. This is single-node by design, so a user connected to a different instance will not see it.
 
-Email. For workflow tickets, lifecycle and escalation emails are written as outbox rows inside the same transaction as the change and sent later by the sweep, which claims each row with a lease, sends it through Graph or Brevo and retries with exponential backoff up to 8 attempts. Delivery is at-least-once. Other notifications go straight through the Notifier, which always records an in-app row and also sends by email, Teams or Slack when configured; a provider failure is logged and the in-app record is kept.
+Email. For workflow tickets, lifecycle and escalation emails are written as outbox rows inside the same transaction as the change and sent later by the sweep, which claims each row with a lease, sends it through Graph and retries with exponential backoff up to 8 attempts. Delivery is at-least-once. Other notifications go straight through the Notifier, which always records an in-app row and also sends by email, Teams or Slack when configured; a provider failure is logged and the in-app record is kept.
 
 Customer callbacks. A ticket created or updated queues a signed callback for each API key that subscribed. The callback carries an HMAC over timestamp and body, is refused if the URL resolves to a private address, does not follow redirects, and is retried by the schedulers.
 
@@ -509,15 +510,14 @@ Customer callbacks. A ticket created or updated queues a signed callback for eac
 
 The whole app is designed to run with no outside services at all. Each integration is optional and switched on by configuration, and each has a fallback. Knowing the fallbacks matters because a hosted showcase may be running on the fallback without anyone noticing.
 
-Entra ID, Graph, Brevo, Slack, Teams, the LLM providers and Azure Blob are all optional. Without them the app uses demo sign-in, in-app-only notifications, a hashed-embedding offline AI template, and database or local attachment storage.
+Entra ID, Graph, Slack, Teams, the LLM providers and Azure Blob are all optional. Without them the app uses demo sign-in, in-app-only notifications, a hashed-embedding offline AI template, and database or local attachment storage.
 
-[Open the diagram](integrations.architecture.html). 9 components.
+[Open the diagram](integrations.architecture.html). 8 components.
 
 | Component | Responsibility |
 |---|---|
 | **Notifier** | Records an in-app notification for every message and delivers it by email, Teams or Slack when a provider is configured. |
 | **Microsoft Graph** | Optional Microsoft 365 mailbox that we poll for inbound mail and use to send outbound mail. |
-| **Brevo** | Optional email provider: pushes parsed inbound mail to a webhook and delivers our outbound transactional mail. |
 | **Slack** | Optional chat channel: sends events and slash commands in, receives our notifications through an incoming-webhook URL. |
 | **Microsoft Teams** | Optional chat channel: a bot posts activities in, and a webhook URL receives our notifications. |
 | **LLM gateway** | Picks the model provider by configuration and falls back to a deterministic offline template and hashed embeddings so triage never breaks. |
@@ -531,7 +531,7 @@ Entra ID, Graph, Brevo, Slack, Teams, the LLM providers and Azure Blob are all o
 
 Sign-in. Auth.js uses Microsoft Entra ID when all three AUTH_MICROSOFT variables are present, and that also turns demo mode off. Otherwise it offers passwordless demo or allowlisted public-demo credentials, or organization password accounts if enabled.
 
-Notifications. The Notifier always records an in-app notification. It sends email only if a provider is configured: Brevo if its key is present, else Graph, else none. Slack and Teams are posted to their incoming webhooks when those URLs are set. If a send fails, it is logged and the in-app record remains.
+Notifications. The Notifier always records an in-app notification. It sends email only when the provider is Microsoft Graph; with `EMAIL_PROVIDER=none` nothing is emailed. Slack and Teams are posted to their incoming webhooks when those URLs are set. If a send fails, it is logged and the in-app record remains.
 
 AI. The LLM gateway tries the configured provider order: Azure OpenAI, Gemini, then Groq. If none is available, or a call fails, it uses an offline template built from the retrieved articles and a hashed bag-of-words embedder, so triage still runs, but with weaker answers. Note that ticket text and article text are sent to the chosen provider.
 
@@ -707,8 +707,6 @@ Crossed by:
 
 - Outside the repository; the code that talks to it is cited on the relations.
 
-**Brevo**: Optional email provider: pushes parsed inbound mail to a webhook and delivers our outbound transactional mail.
-
 - Outside the repository; the code that talks to it is cited on the relations.
 
 **Microsoft Graph**: Optional Microsoft 365 mailbox that we poll for inbound mail and use to send outbound mail.
@@ -882,7 +880,6 @@ Crossed by:
 | REST API /api/v1 | Browser UI | https | Server-sent events: notification and ticket.updated records filtered to what that user may see, plus a 25 s heartbeat. *(crosses User's browser)* |
 | API-key integrator | Edge proxy | https | A key header and JSON. The proxy only checks that a credential is present; the key is verified later. |
 | Webhook senders | Inbound webhook routes | https | A JSON body with an HMAC over timestamp and raw body in x-webhook-signature. |
-| Brevo | Inbound webhook routes | https | Parsed email JSON plus a shared secret in ?token= or x-brevo-secret. Brevo cannot sign. |
 | Slack | Inbound webhook routes | https | Slack Events API envelopes and slash-command forms signed with Slack's v0 scheme. |
 | Microsoft Teams | REST API /api/v1 | https | A Teams activity object inside a normal authenticated /api/v1/intake call. |
 | Edge proxy | Auth.js sessions | in-process call | The request's session cookie; back comes whether a user is signed in. |
@@ -907,7 +904,7 @@ Crossed by:
 | REST API /api/v1 | Channel adapters | in-process call | The Teams activity object from /api/v1/intake. |
 | Event bus | REST API /api/v1 | event | AppEvent records. Each open stream filters by tenant, and requesters see only their own. |
 | Inbound webhook routes | Unified intake | in-process call | A ticket request mapped from a Zendesk, Freshdesk or generic payload, tenant from currentTenantId. |
-| Inbound webhook routes | Channel adapters | in-process call | The verified payload for Slack events or parsed Brevo mail. |
+| Inbound webhook routes | Channel adapters | in-process call | The verified payload for Slack events. |
 | Channel adapters | Unified intake | in-process call | Sender, subject and trimmed body; a default tenant because no request context exists. |
 | Channel adapters | Ticket services | in-process call | A requester reply appended to the ticket the thread matched. |
 | Channel adapters | Attachment storage | in-process call | Base64 attachment bytes from the message. |
@@ -945,12 +942,10 @@ Crossed by:
 | Notifier | DataStore port | database | A Notification row per message, whether or not delivery succeeded. |
 | Notifier | Event bus | event | Recipient address only, so the bell updates without polling. |
 | Notifier | Microsoft Graph | https | Recipient, subject, plain-text body and optional PDF attachment. |
-| Notifier | Brevo | https | Recipient, subject, body and optional attachment. |
 | Notifier | Slack | https | A subject and body line, with no per-recipient routing. |
 | Notifier | Microsoft Teams | https | A bold subject and body to one configured channel URL. |
 | Email outbox | DataStore port | database | Delivery rows claimed by compare-and-set with a two-minute lease, then marked sent, pending or failed. |
 | Email outbox | Notifier | in-process call | The prepared message when Graph is the provider. |
-| Email outbox | Brevo | https | The prepared message and the delivery id as a key. |
 | Callbacks | DataStore port | database | WebhookDelivery rows with attempts and status. |
 | Callbacks | API-key integrator | https | A JSON event with X-Netlink-Signature, an HMAC of timestamp and body. Private addresses and redirects are refused. |
 | Callbacks | Audit chain | in-process call | Delivery outcomes and configuration changes. |
@@ -980,14 +975,14 @@ Crossed by:
 | Memory adapter | .data/store.json | file | The whole dataset serialised after each mutation. *(crosses Durable state)* |
 | Config + flags | DataStore port | in-process call | DATA_DRIVER and DATABASE_URL decide which adapter is built. |
 | Config + flags | Attachment storage | in-process call | Azure when a connection string exists, database if requested with Postgres, local in demo, otherwise disabled. |
-| Config + flags | Notifier | in-process call | Brevo, Graph or none, which also flips inbound between webhook push and polling. |
+| Config + flags | Notifier | in-process call | Graph or none, which also turns mailbox polling on or off. |
 | Config + flags | LLM gateway | in-process call | LLM_PROVIDER and which API keys exist. |
 | Config + flags | Auth.js sessions | in-process call | Demo mode on unless Entra is configured or DEMO_MODE=false, and which sign-in providers are registered. |
 | Vercel hosting | Config + flags | manual | Project environment variables set by an operator; nothing in the repo supplies them. |
 | Docker and compose | Config + flags | manual | Container environment; the entrypoint refuses to start on a bad production setup. |
 | Docker and compose | PostgreSQL | spawn | Starts a local pgvector/pgvector:pg16 container for development. |
 | Docker and compose | Redis / BullMQ | spawn | Starts a Redis container nothing reads from. |
-| Notifier | Channel adapters | in-process call | Calls sendBrevoMail and sendSlackMessage, loaded on demand, for the chosen provider. |
+| Notifier | Channel adapters | in-process call | Calls sendSlackMessage, loaded on demand. |
 | Ticket services | Notifier | in-process call | Template notices for assignment, reply and status changes made through agent actions. |
 | Ticket services | Context and guards | in-process call | Role and dispatch-role checks reused inside agent actions. |
 | SLA and routing | Unified intake | in-process call | processTicketPipeline, imported lazily, when an approval is granted and the held request resumes. |
@@ -1035,11 +1030,10 @@ Crossed by:
 - **Demo mode is the default and only switches off when Entra ID is configured or DEMO_MODE=false is set** a deployment that sets neither keeps header impersonation (x-actor, x-tenant), passwordless sign-in and open webhooks; the production environment check exists to catch this
 - **The workflow maintenance endpoint has no caller inside this repository, and the legacy scheduler has no HTTP trigger at all** the docs name an external cron-job.org schedule and record that it was not configured at the 2026-09-30 release; vercel.json declares no crons; the legacy sweeps run from a setInterval that only advances while a serverless instance is warm (an inference from the files)
 - **Redis is provisioned and configured but nothing reads it** config reads REDIS_URL, compose starts a container and next.config lists bullmq and ioredis as external, yet neither package is a dependency and no source file imports them
-- **The Brevo inbound secret is compared with === and may travel in the query string** Brevo cannot sign requests, so a shared secret is the fallback, but the comparison is not constant-time and URLs are commonly logged; other webhook routes use timingSafeEqual
 - **Sixteen route files read the datastore directly instead of going through a service** each is another place where a tenant filter must be remembered; guards.ts exists to centralise the common case
 - **README.md names src/middleware.ts but the code has src/proxy.ts** Next.js 16 renamed the file convention; the README tree was not updated
 - **Database-backed attachment bytes bypass the DataStore port** databaseBlob.ts imports prismaClient from prismaStore.ts, so it works only with the Prisma driver, skips the port's transactions and is invisible to the memory adapter; config only allows database mode when Postgres is active, which contains the problem
-- **Sixteen server files form one runtime import cycle that exists only because of lazy import() calls** a static-import analysis of src finds no cycle, but nine of the ten await import() calls in src/server (for example ticketService to automationService and approvalService to intake) close the loop; the lazy imports hide it from the bundler and from readers
+- **Twelve server files form one runtime import cycle that exists only because of lazy import() calls** a static-import analysis of src finds no cycle, but six of the seven await import() calls in src/server (for example ticketService to automationService and approvalService to intake) close the loop; the lazy imports hide it from the bundler and from readers
 - **Sentry error reporting is declared but never active** the logger calls globalThis.__sentryCapture when SENTRY_DSN is set, but nothing in the repository assigns it, instrumentation.ts only starts the scheduler, and @sentry/nextjs is not a dependency
 - **The pgvector index is provisioned but never queried** embeddings are stored as Float[] and every search loads all of a tenant's published articles and ranks them by cosine similarity in process; no raw SQL touches the vector column
 - **The hand-written OpenAPI document omits five route files** /changes/{id}, /departments/{id}, /users/{id}, /tickets/{id}/summary and /tickets/{id}/typing exist as routes but not as OpenAPI paths

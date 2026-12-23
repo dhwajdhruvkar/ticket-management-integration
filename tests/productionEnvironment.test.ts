@@ -212,6 +212,12 @@ describe("Phase 10 production environment", () => {
     expect(mismatched.errors.join(" ")).toContain("same Neon database");
   });
 
+  it("rejects unsupported email providers and incomplete Graph settings", () => {
+    expect(validate({ EMAIL_PROVIDER: "none" })).toEqual({ ok: true, errors: [] });
+    expect(validate({ EMAIL_PROVIDER: "smtp" }).errors).toContain("EMAIL_PROVIDER must be 'graph' or 'none'.");
+    expect(validate({ EMAIL_PROVIDER: "graph" }).errors).toContain("SUPPORT_MAILBOX is required when EMAIL_PROVIDER=graph.");
+  });
+
   it("never includes supplied credentials in validation errors", () => {
     const sensitiveValues = {
       AUTH_SECRET: "LeakedAuthSecretValueThatMustNeverAppear123456",

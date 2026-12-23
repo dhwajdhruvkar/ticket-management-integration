@@ -16,13 +16,12 @@ Impact scale: **High** = could expose or misroute customer data, or silently sto
 |---|---|---|---|
 | [V3](#v3-inbound-channels-have-no-tenant-routing) | Verified | **High** (multi-tenant) | Inbound channels land in the first tenant |
 | [V2](#v2-nothing-in-the-repository-schedules-background-work-on-serverless) | Verified + inferred | **High** (if the external schedule is absent) | No in-repo schedule for SLA, escalation and email delivery on serverless |
-| [V4](#v4-hidden-runtime-import-cycle) | Verified | Medium | 16-file runtime import cycle hidden by lazy imports |
+| [V4](#v4-hidden-runtime-import-cycle) | Verified | Medium | Runtime import cycle hidden by lazy imports |
 | [V10](#v10-two-authorization-idioms-give-different-status-codes) | Verified | Medium | Two authorization idioms, inconsistent 401/403 |
 | [V1](#v1-sentry-reporting-is-inert) | Verified | Medium | Sentry never receives errors |
 | [V8](#v8-database-attachment-storage-bypasses-the-datastore-port) | Verified | Medium | Attachment bytes bypass the DataStore port |
 | [V5](#v5-published-api-contract-has-drifted) | Verified | Medium | OpenAPI omits 5 routes; version and README drift |
 | [V6](#v6-pgvector-is-provisioned-but-unused) | Verified | Medium | Vector index unused; in-process ranking |
-| [V7](#v7-brevo-inbound-secret-compared-non-constant-time-and-placed-in-the-url) | Verified | Low–Medium | Brevo secret compare and URL placement |
 | [V9](#v9-redis-and-bullmq-are-declared-but-unused) | Verified | Low | Redis provisioned and referenced, never used |
 | [V11](#v11-duplicated-infrastructure-code) | Verified | Low | Graph token logic ×3, IP extraction ×3 |
 | [V12](#v12-no-app-router-error-boundaries) | Verified | Low | No `error.tsx`, `not-found.tsx` or `global-error.tsx` |
@@ -33,7 +32,7 @@ Impact scale: **High** = could expose or misroute customer data, or silently sto
 ### V3. Inbound channels have no tenant routing
 
 - **Evidence.** `currentTenantId` (`src/server/context.ts`) ends with `tenants[0]?.id ?? NETLINK_TENANT_ID` when there is no session and no API key. The generic webhook route calls it (`src/app/api/webhooks/generic/route.ts`). `defaultTenantId` (`src/server/data/index.ts`) does the same for email polling, Slack and Teams. `tenants.list()` has no ordering, so on PostgreSQL "first" is whatever the database returns.
-- **Why it matters.** With more than one tenant, every ticket from Zendesk, Freshdesk, a script, Brevo or Graph mail, Slack and Teams goes to one tenant. That tenant may be the wrong customer. The hosted showcase had two organizations at the last release record, so the condition can already hold if channels are enabled (they were not configured then, per `docs/IMPLEMENTATION_STATUS.md`).
+- **Why it matters.** With more than one tenant, every ticket from Zendesk, Freshdesk, a script, Graph mail, Slack and Teams goes to one tenant. That tenant may be the wrong customer. The hosted showcase had two organizations at the last release record, so the condition can already hold if channels are enabled (they were not configured then, per `docs/IMPLEMENTATION_STATUS.md`).
 - **Fix.** [P-ADR-1](architecture-decisions.md#p-adr-1-tenant-routing-for-inbound-channels). Interim guard: refuse non-request channel intake when more than one tenant exists and no tenant binding is set.
 
 ### V2. Nothing in the repository schedules background work on serverless
@@ -45,7 +44,7 @@ Impact scale: **High** = could expose or misroute customer data, or silently sto
 
 ### V4. Hidden runtime import cycle
 
-- **Evidence.** A script over every `src` import found one strongly-connected group of 16 files when dynamic `import()` is counted and none with static imports only. Two direct two-file cycles: `approvalService.ts` ↔ `intake.ts` and `automationService.ts` ↔ `ticketService.ts`. Nine lazy imports close the loop (`ticketService.ts:381`, `automationService.ts:278`, `approvalService.ts:148`, `resolver.ts:220`, `notifier.ts:63,75,118`, `workflowOutbox.ts:60,63`). Full list in [application-architecture.md](application-architecture.md#import-cycle-hidden-by-dynamic-imports).
+- **Evidence.** A script over every `src` import found one strongly-connected group when dynamic `import()` is counted: 16 files at the analysed revision, 12 since the email change. Two direct two-file cycles: `approvalService.ts` ↔ `intake.ts` and `automationService.ts` ↔ `ticketService.ts`. Six lazy imports close the loop (in `ticketService.ts`, `automationService.ts`, `approvalService.ts`, `resolver.ts`, `notifier.ts` and `workflowOutbox.ts`). Full list in [application-architecture.md](application-architecture.md#import-cycle-hidden-by-dynamic-imports).
 - **Why it matters.** The services are one tangled unit: a change to ticket mutation can trigger automation, AI and approval code in the middle of a transaction path, and each can call back. Tests and reasoning cannot treat them separately. The lazy imports also make bundling order-dependent.
 - **Fix.** [P-ADR-3](architecture-decisions.md#p-adr-3-break-the-service-import-cycle-with-a-lifecycle-port).
 
@@ -78,12 +77,6 @@ Impact scale: **High** = could expose or misroute customer data, or silently sto
 - **Evidence.** `prisma/sql/001_pgvector.sql` and the `vector` extension in the schema; no source file queries a vector column (the only raw SQL in `src` is the advisory lock in `jobs/lock.ts`). `vectorSearch.search` loads every published article of the tenant and ranks by cosine similarity in process, re-embedding stale ones inline.
 - **Why it matters.** Search cost and latency grow linearly with article count and run on the request path; the provisioned index suggests a capability that is not there.
 - **Fix.** [P-ADR-4](architecture-decisions.md#p-adr-4-decide-the-future-of-pgvector).
-
-### V7. Brevo inbound secret compared non-constant-time and placed in the URL
-
-- **Evidence.** `authorized()` in `src/app/api/webhooks/brevo/route.ts` returns `presented === secret`, reading `?token=` or `x-brevo-secret`. The other webhook routes use HMAC and `timingSafeEqual` (`src/server/channels/webhookSecurity.ts:66`).
-- **Why it matters.** Brevo cannot sign, so a shared secret is a reasonable fallback, but a URL token is commonly logged by proxies and the comparison is not constant-time. Practical timing attacks over a network are hard, so impact is low.
-- **Fix.** Compare with `timingSafeEqual` on equal-length buffers; prefer the header; redact `token` in access logs.
 
 ### V9. Redis and BullMQ are declared but unused
 
@@ -149,7 +142,6 @@ Ordered by impact over effort. Effort is a rough size for this codebase, not a c
 | R1 | Declare the workflow sweep schedule in `vercel.json` `crons` (or alarm on a stale lease `lastSuccessAt`), and add a trigger for the legacy tick ([V2](#v2-nothing-in-the-repository-schedules-background-work-on-serverless)) | Highest silent-failure risk: SLA breaches and confirmation emails stop without any error | S–M |
 | R2 | Refuse non-request channel intake when more than one tenant exists and no tenant binding is configured ([V3](#v3-inbound-channels-have-no-tenant-routing)) | Prevents cross-customer misrouting before the full design lands | S |
 | R3 | Decide Sentry: install and register it, or delete the hook and `SENTRY_DSN` ([V1](#v1-sentry-reporting-is-inert)) | A false monitoring signal is worse than none | S |
-| R4 | Fix the Brevo comparison with `timingSafeEqual`, prefer the header ([V7](#v7-brevo-inbound-secret-compared-non-constant-time-and-placed-in-the-url)) | Cheap, closes an inconsistency | XS |
 | R5 | Add two contract tests: route tree vs OpenAPI paths, and every handler has an accepted guard ([V5](#v5-published-api-contract-has-drifted), [V10](#v10-two-authorization-idioms-give-different-status-codes)) | Turns drift and unguarded-route risk into failing tests | S |
 | R6 | Fix drift: health `version` from `package.json`, README `middleware.ts` → `proxy.ts`, add the five missing OpenAPI paths | Trust in documentation | XS |
 

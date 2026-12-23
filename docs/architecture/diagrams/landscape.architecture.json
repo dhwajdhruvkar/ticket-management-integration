@@ -421,9 +421,9 @@
       "dot": "slate",
       "title": "Not shown here",
       "items": [
-        "The Notifier and mail providers, Brevo, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job",
+        "The Notifier and mail providers, Slack, Teams, Entra ID, the AI providers, Azure Blob and every background job",
         "They have their own diagrams",
-        "Connected but out of scope: Auth.js sessions, Brevo, Slack, Microsoft Teams, Context and guards, API key service"
+        "Connected but out of scope: Auth.js sessions, Slack, Microsoft Teams, Context and guards, API key service"
       ]
     },
     {

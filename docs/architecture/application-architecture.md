@@ -16,14 +16,14 @@ flowchart TB
     end
     subgraph Routes["Route handlers"]
         V1["src/app/api/v1/** (70 files)"]
-        WH["src/app/api/webhooks/** (5)"]
+        WH["src/app/api/webhooks/** (4)"]
         OT["src/app/api/auth, account, jobs (4)"]
     end
     subgraph Core["src/server (domain core)"]
         GD["context.ts, guards.ts, auth/rbac.ts, auth/apiKeys.ts"]
         SV["services/** (32 files)"]
         AI["ai/** (5)"]
-        CH["channels/** (9)"]
+        CH["channels/** (8)"]
         NT["notify/** (4), events/bus.ts"]
         JB["jobs/** (5)"]
         AU["audit/auditChain.ts"]
@@ -66,14 +66,14 @@ Counts are tracked files (`git ls-files`).
 |---|---|---|---|
 | `src/app/*/page.tsx`, `layout.tsx`, `template.tsx` | 18 pages | Routes, layout, global providers | 8 pages are Client Components, 10 are thin Server Components that render a client component |
 | `src/app/api/v1/**` | 70 | The REST API | Server |
-| `src/app/api/webhooks/**` | 5 | Inbound webhooks (Brevo, Freshdesk, generic, Slack, Zendesk) | Server |
+| `src/app/api/webhooks/**` | 4 | Inbound webhooks (Freshdesk, generic, Slack, Zendesk) | Server |
 | `src/app/api/auth`, `api/account`, `api/jobs` | 4 | Auth.js handler, account setup, ticket confirmation, workflow cron | Server |
 | `src/components/**` | 33 | Screens and widgets: `AppShell`, `TopBar`, `TicketsExplorer`, `BucketWorkspace`, `TriageView`, `ConversationThread`, `SettingsView`, … | Client (41 of 55 `.tsx` files carry `"use client"`) |
 | `src/lib/**` | 6 | Browser helpers: `api.ts` fetch wrapper, `useLiveRefresh`, `liveTicket`, `ticketFilters`, hints, static article data | Client |
 | `src/shared/**` | 5 | Code used by both sides: `rbac`, `workflow` types, `priority`, `attachments`, `publicDemoUsers` | Both |
 | `src/server/services/**` | 32 | Business logic per area | Server |
 | `src/server/ai/**` | 5 | Classifier, RAG resolver, vector search, embeddings, LLM gateway | Server |
-| `src/server/channels/**` | 9 | Email (Graph, Brevo), Slack, Teams, webhook adapters and signature checks | Server |
+| `src/server/channels/**` | 8 | Email (Graph), Slack, Teams, webhook adapters and signature checks | Server |
 | `src/server/notify/**` | 4 | Notifier, templates, durable workflow outbox, acknowledgement tokens | Server |
 | `src/server/jobs/**` | 5 | Scheduler, locks, durable lease, workflow maintenance and retention | Server |
 | `src/server/data/**` | 5 | DataStore port, Prisma and memory adapters, seed, factory | Server |
@@ -95,7 +95,7 @@ Counts are tracked files (`git ls-files`).
 | Network gate | `src/proxy.ts` | Wraps Auth.js; matcher covers pages, `/api/v1/:path*` and `/api/auth/callback/demo`; excludes other `/api` paths, static assets, `/signin`, `/setup-account`, `/ticket-confirmation`, `/legal` |
 | Root layout | `src/app/layout.tsx` | Inter font, theme cookie, then `SessionProvider` → `ThemeProvider` → `PersonaProvider` → `ToastProvider` → `AppShell` |
 | Pages | `src/app/**/page.tsx` | See below |
-| Route handlers | `src/app/api/**/route.ts` | 79 files, 118 handlers; [api-reference.md](api-reference.md) |
+| Route handlers | `src/app/api/**/route.ts` | 78 files, 116 handlers; [api-reference.md](api-reference.md) |
 | Auth.js | `src/app/api/auth/[...nextauth]/route.ts` | Re-exports `handlers` from `src/auth.ts` |
 
 Pages: `/` (dashboard), `/portal`, `/tickets`, `/tickets/[id]`, `/triage`, `/problems`, `/changes`, `/assets`, `/knowledge-base`, `/analytics`, `/audit`, `/settings`, `/profile`, `/signin`, `/setup-account`, `/ticket-confirmation`, `/legal/privacy`, `/legal/acceptable-use`.
@@ -103,7 +103,7 @@ Pages: `/` (dashboard), `/portal`, `/tickets`, `/tickets/[id]`, `/triage`, `/pro
 ## Server Components, Client Components, Server Actions, middleware
 
 - **Existing: data fetching is entirely client-side.** The Server Component pages (`audit`, `knowledge-base`, `profile`, `settings`, `tickets`, `triage`, `setup-account`, `signin`, `legal/*`) do not read data; `signin/page.tsx` imports only `config` to decide which sign-in options to show. Every Client Component fetches `/api/v1/*` through `apiGet`/`apiSend` in `src/lib/api.ts` with `cache: "no-store"`.
-- **Existing: no Server Actions.** Mutations are `fetch` calls to route handlers. There is no `revalidatePath`, `revalidateTag`, `unstable_cache` or `"use cache"` anywhere in `src`. 77 of the 79 route files export `dynamic = "force-dynamic"` (all except the Auth.js handler and `workflow/retry-emails`).
+- **Existing: no Server Actions.** Mutations are `fetch` calls to route handlers. There is no `revalidatePath`, `revalidateTag`, `unstable_cache` or `"use cache"` anywhere in `src`. 76 of the 78 route files export `dynamic = "force-dynamic"` (all except the Auth.js handler and `workflow/retry-emails`).
 - **Existing: `src/proxy.ts` is the Next.js 16 network-boundary file** (the README still calls it `middleware.ts`). Its runtime is **Unknown**: the code keeps the Auth.js config import-free of the database (`auth.config.ts` says "edge-safe") but nothing in the repository states which runtime executes it.
 - **Existing: type-only coupling.** Client components import types from server modules (for example `BucketWorkspace.tsx` imports `WorkflowBoard` from `services/workflowBoard`). All such imports use `import type`, which TypeScript erases; a script over every `src` import found 0 client files with a runtime import of a server module.
 
@@ -171,11 +171,11 @@ Guards on top of the machine: every transition is one `store.transaction`; the t
 
 ### Import cycle hidden by dynamic imports
 
-A strongly-connected group of 16 files exists when `await import()` edges are counted, and none when only static imports are. The group:
+A strongly-connected group of 12 files exists when `await import()` edges are counted (16 at the analysed revision, before the email change). The group:
 
-`ai/resolver`, `channels/brevoEmail`, `channels/emailIngest`, `channels/emailThreading`, `channels/slack`, `notify/notifier`, `notify/templates`, `notify/workflowOutbox`, `services/agentActions`, `services/approvalService`, `services/attachmentService`, `services/automationService`, `services/groupService`, `services/intake`, `services/ticketService`, `services/workflowService`.
+`ai/resolver`, `channels/slack`, `notify/notifier`, `notify/templates`, `notify/workflowOutbox`, `services/agentActions`, `services/approvalService`, `services/automationService`, `services/groupService`, `services/intake`, `services/ticketService`, `services/workflowService`.
 
-The edges that close it are nine of the ten `await import()` calls in `src/server` (the tenth, `data/index.ts:15`, lazily loads the Prisma adapter and is not part of a cycle): `ticketService.ts:381` → `automationService`, `automationService.ts:278` → `ai/resolver`, `approvalService.ts:148` → `intake`, `resolver.ts:220` → `agentActions`, `notifier.ts:63,75,118` → Brevo and Slack, `workflowOutbox.ts:60,63`. Two direct two-file cycles exist: `approvalService` ↔ `intake` and `automationService` ↔ `ticketService`. The lazy imports keep the bundler and runtime happy but hide the coupling from readers. See [risks V4](risks-and-recommendations.md#v4-hidden-runtime-import-cycle).
+The edges that close it are six of the seven `await import()` calls in `src/server` (the seventh, `data/index.ts`, lazily loads the Prisma adapter and is not part of this cycle): `ticketService.ts` → `automationService`, `automationService.ts` → `ai/resolver`, `approvalService.ts` → `intake`, `resolver.ts` → `agentActions`, `notifier.ts` → Slack, `workflowOutbox.ts` → `notifier`. Two direct two-file cycles exist: `approvalService` ↔ `intake` and `automationService` ↔ `ticketService`. The lazy imports keep the bundler and runtime happy but hide the coupling from readers. See [risks V4](risks-and-recommendations.md#v4-hidden-runtime-import-cycle).
 
 ### Layering as practised
 

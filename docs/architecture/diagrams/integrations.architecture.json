@@ -16,7 +16,7 @@
           "llm",
           "notifier"
         ],
-        "note": "Entra ID, Graph, Brevo, Slack, Teams, the LLM providers and Azure Blob are all optional. Without them the app uses demo sign-in, in-app-onl…"
+        "note": "Entra ID, Graph, Slack, Teams, the LLM providers and Azure Blob are all optional. Without them the app uses demo sign-in, in-app-onl…"
       },
       {
         "id": "nextapp",
@@ -68,20 +68,6 @@
         62
       ],
       "sublabel": "mailbox, optional"
-    },
-    {
-      "id": "brevo",
-      "type": "external",
-      "label": "Brevo",
-      "pos": [
-        60,
-        174
-      ],
-      "size": [
-        150,
-        62
-      ],
-      "sublabel": "email in and out"
     },
     {
       "id": "slackx",
@@ -226,16 +212,6 @@
       ]
     },
     {
-      "id": "notifier--brevo",
-      "from": "notifier",
-      "to": "brevo",
-      "label": "transactional email · HTTPS",
-      "labelAt": [
-        295,
-        189
-      ]
-    },
-    {
       "id": "notifier--slackx",
       "from": "notifier",
       "to": "slackx",
@@ -272,7 +248,7 @@
       "dot": "cyan",
       "title": "The short answer",
       "items": [
-        "Entra ID, Graph, Brevo, Slack, Teams, the LLM providers and Azure Blob are all optional",
+        "Entra ID, Graph, Slack, Teams, the LLM providers and Azure Blob are all optional",
         "Without them the app uses demo sign-in, in-app-only notifications, a hashed-embedding offline AI template, and database or local attachment storage"
       ]
     },

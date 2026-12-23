@@ -334,10 +334,6 @@ Check "SSE stream emits connected frame" ("$sse" -like "*connected*")
 $slackChallenge = Invoke-RestMethod -Uri "$BaseUrl/api/webhooks/slack" -Method Post -ContentType "application/json" -Body '{"type":"url_verification","challenge":"e2e-challenge"}'
 Check "slack url_verification challenge echoed" ($slackChallenge.challenge -eq "e2e-challenge")
 
-# Brevo inbound webhook mounted (active only when EMAIL_PROVIDER=brevo).
-$brevoInfo = Invoke-RestMethod -Uri "$BaseUrl/api/webhooks/brevo" -Method Get
-Check "brevo inbound webhook mounted" ($brevoInfo.source -eq "brevo")
-
 Write-Host ""
 Write-Host ("Result: {0} passed, {1} failed" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail -eq 0) { "Green" } else { "Red" })
 if ($script:fail -gt 0) { exit 1 }

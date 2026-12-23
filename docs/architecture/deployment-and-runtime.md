@@ -58,7 +58,7 @@ flowchart TB
     JB --> NE
     WK --> NE
     N -.-> AB[("Azure Blob<br/>optional")]
-    N -.-> EX["Entra, Graph, Brevo, Slack, Teams,<br/>LLM providers (all optional)"]
+    N -.-> EX["Entra, Graph, Slack, Teams,<br/>LLM providers (all optional)"]
     subgraph Alt["Alternative: Docker (Existing Dockerfile, compose)"]
         C["standalone server.js<br/>port 3000"]
         PGL[("local pgvector Postgres")]
@@ -76,7 +76,7 @@ Environment variables are read once in `src/server/config.ts` (and a few places 
 |---|---|
 | Data | `DATA_DRIVER`, `DATABASE_URL`, `DIRECT_URL`, `DATA_DIR` |
 | Auth | `AUTH_SECRET`, `AUTH_URL`, `AUTH_MICROSOFT_ENTRA_ID_ID`, `_SECRET`, `_ISSUER`, `DEMO_MODE`, `PUBLIC_DEMO_AUTH`, `LOCAL_ACCOUNT_AUTH` |
-| Email | `EMAIL_PROVIDER`, `MS_GRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `SUPPORT_MAILBOX`, `BREVO_API_KEY`, `BREVO_INBOUND_SECRET`, `BREVO_SENDER` |
+| Email | `EMAIL_PROVIDER`, `MS_GRAPH_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `SUPPORT_MAILBOX` |
 | Chat and webhooks | `WEBHOOK_SECRET`, `ZENDESK_WEBHOOK_SECRET`, `FRESHDESK_WEBHOOK_SECRET`, `SLACK_SIGNING_SECRET`, `SLACK_WEBHOOK_URL`, `TEAMS_WEBHOOK_URL`, `TEAMS_PRESENCE_CONNECTIONS` |
 | AI | `LLM_PROVIDER`, `AZURE_OPENAI_*` (endpoint, key, chat and embedding deployments, API version), `GEMINI_API_KEY`, `GEMINI_MODEL`, `GROQ_API_KEY`, `GROQ_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `ANTHROPIC_API_KEY`, `ANTHROPIC_WORKSPACE_ID`, `ANTHROPIC_MODEL`, `LLM_TIMEOUT_MS`, `RESOLVE_AUTO_THRESHOLD` (0.78), `RESOLVE_SUGGEST_THRESHOLD` (0.55) |
 | Storage | `AZURE_STORAGE_CONNECTION_STRING`, `ATTACHMENTS_CONTAINER`, `ATTACHMENT_STORAGE`, `ATTACHMENT_MAX_BYTES` |
